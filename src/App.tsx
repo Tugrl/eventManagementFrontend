@@ -1,0 +1,95 @@
+﻿import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, type ReactElement } from "react";
+import { LoginPage } from "./pages/LoginPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { DailyCashPage } from "./pages/DailyCashPage";
+import { EventsPage } from "./pages/EventsPage";
+import { EventDetailPage } from "./pages/EventDetailPage";
+import { ReservationsPage } from "./pages/ReservationsPage";
+import { CostsPage } from "./pages/CostsPage";
+import { ConsumptionPlanPage } from "./pages/ConsumptionPlanPage";
+import { PricingPage } from "./pages/PricingPage";
+import { ClosingReportPage } from "./pages/ClosingReportPage";
+import { CostCategoriesPage } from "./pages/CostCategoriesPage";
+import { UsersPage } from "./pages/UsersPage";
+import { FinanceSettingsPage } from "./pages/FinanceSettingsPage";
+import { FinanceReportsPage } from "./pages/FinanceReportsPage";
+import { CompanyExpensesPage } from "./pages/CompanyExpensesPage";
+import { OperationsReportPage } from "./pages/OperationsReportPage";
+import { ContactsPage } from "./pages/ContactsPage";
+import { StaffPage } from "./pages/StaffPage";
+import { InventoryPage } from "./pages/InventoryPage";
+import { DepositTrackingPage } from "./pages/DepositTrackingPage";
+import { useAuthStore } from "./store/authStore";
+import { MainLayout } from "./components/layout/MainLayout";
+import { authApi } from "./api/authApi";
+import type { ApiResponse } from "./types/api";
+import type { AuthUser } from "./types/auth";
+
+function PrivateRoute({ children }: { children: ReactElement }) {
+  const user = useAuthStore((s) => s.user);
+  const checked = useAuthStore((s) => s.checked);
+  if (!checked) return <div className="p-6 text-sm font-bold text-slate-600">Oturum kontrol ediliyor...</div>;
+  if (!user) return <Navigate to="/login" replace />;
+  return children;
+}
+
+export default function App() {
+  const user = useAuthStore((s) => s.user);
+  const checked = useAuthStore((s) => s.checked);
+  const setUser = useAuthStore((s) => s.setUser);
+  const setChecked = useAuthStore((s) => s.setChecked);
+
+  useEffect(() => {
+    let active = true;
+    authApi.me()
+      .then((response) => {
+        if (!active) return;
+        setUser((response.data as ApiResponse<AuthUser>).data);
+      })
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [setChecked, setUser]);
+
+  if (!checked) {
+    return <div className="p-6 text-sm font-bold text-slate-600">Oturum kontrol ediliyor...</div>;
+  }
+
+  return (
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
+      <Route element={<PrivateRoute><MainLayout /></PrivateRoute>}>
+        <Route path="/" element={<DailyCashPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/daily-cash" element={<DailyCashPage />} />
+        <Route path="/events" element={<EventsPage />} />
+        <Route path="/deposit-tracking" element={<DepositTrackingPage />} />
+        <Route path="/events/:eventId" element={<EventDetailPage />} />
+        <Route path="/events/:eventId/reservations" element={<ReservationsPage />} />
+        <Route path="/events/:eventId/costs" element={<CostsPage />} />
+        <Route path="/events/:eventId/consumption" element={<ConsumptionPlanPage />} />
+        <Route path="/events/:eventId/pricing" element={<PricingPage />} />
+        <Route path="/events/:eventId/closing-report" element={<ClosingReportPage />} />
+        <Route path="/cost-categories" element={<CostCategoriesPage />} />
+        <Route path="/finance-settings" element={<FinanceSettingsPage />} />
+        <Route path="/company-expenses" element={<CompanyExpensesPage />} />
+        <Route path="/finance-reports" element={<FinanceReportsPage />} />
+        <Route path="/operations-report" element={<OperationsReportPage />} />
+        <Route path="/contacts" element={<ContactsPage />} />
+        <Route path="/staff" element={<StaffPage />} />
+        <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/users" element={<UsersPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+

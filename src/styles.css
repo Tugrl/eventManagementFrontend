@@ -1,0 +1,195 @@
+﻿@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "Plus Jakarta Sans", "Segoe UI", sans-serif;
+  color: #1f2933;
+  background: #f6f1e8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(218, 128, 63, 0.22), transparent 32rem),
+    radial-gradient(circle at 85% 15%, rgba(30, 71, 92, 0.18), transparent 26rem),
+    linear-gradient(135deg, #f8f3ea 0%, #efe5d6 52%, #f6f1e8 100%);
+  color: #1f2933;
+}
+
+@media print {
+  :root {
+    background: #ffffff;
+  }
+
+  body {
+    min-height: auto;
+    background: #ffffff;
+    color: #111827;
+  }
+
+  .app-shell {
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .glass-panel,
+  .section-card,
+  .metric-card,
+  .data-table-wrap,
+  .empty-state {
+    box-shadow: none !important;
+    background: #ffffff !important;
+    border-color: #d1d5db !important;
+    backdrop-filter: none !important;
+  }
+
+  .section-card,
+  .metric-card,
+  .data-table-wrap {
+    break-inside: avoid;
+  }
+
+  .page-stack {
+    gap: 1rem !important;
+  }
+
+  .data-table thead {
+    background: #e5e7eb !important;
+    color: #111827 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-report {
+    padding: 0 !important;
+  }
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+@layer components {
+  .app-shell {
+    @apply min-h-screen p-3 md:p-5;
+  }
+
+  .glass-panel {
+    @apply rounded-[1.75rem] border border-white/70 bg-white/80 shadow-[0_24px_80px_rgba(59,43,31,0.13)] backdrop-blur;
+  }
+
+  .page-stack {
+    @apply space-y-6;
+  }
+
+  .page-heading {
+    @apply flex flex-col gap-3 md:flex-row md:items-end md:justify-between;
+  }
+
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.22em] text-amber-700;
+  }
+
+  .page-title {
+    @apply text-2xl font-black tracking-tight text-slate-950 md:text-4xl;
+  }
+
+  .page-subtitle {
+    @apply max-w-3xl text-sm leading-6 text-slate-600;
+  }
+
+  .section-card {
+    @apply glass-panel p-5 md:p-6;
+  }
+
+  .metric-card {
+    @apply rounded-2xl border border-stone-200/80 bg-gradient-to-br from-white to-stone-50 p-4 shadow-sm;
+  }
+
+  .metric-label {
+    @apply text-xs font-semibold uppercase tracking-wide text-slate-500;
+  }
+
+  .metric-value {
+    @apply mt-2 text-2xl font-black text-slate-950;
+  }
+
+  .form-grid {
+    @apply grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4;
+  }
+
+  .field-label {
+    @apply mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500;
+  }
+
+  .input-field {
+    @apply w-full rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-amber-500 focus:ring-4 focus:ring-amber-100 disabled:bg-stone-100 disabled:text-slate-400;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-2xl bg-slate-950 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-slate-950/15 transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:translate-y-0 disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-2xl border border-stone-200 bg-white px-5 py-3 text-sm font-bold text-slate-800 transition hover:-translate-y-0.5 hover:border-amber-300 hover:bg-amber-50;
+  }
+
+  .btn-success {
+    @apply inline-flex items-center justify-center rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-emerald-900/15 transition hover:-translate-y-0.5 hover:bg-emerald-800;
+  }
+
+  .data-table-wrap {
+    @apply overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm;
+  }
+
+  .data-table {
+    @apply min-w-full text-sm;
+  }
+
+  .data-table thead {
+    @apply bg-slate-950 text-white;
+  }
+
+  .data-table th {
+    @apply px-4 py-3 text-left text-xs font-bold uppercase tracking-wide;
+  }
+
+  .data-table td {
+    @apply border-t border-stone-100 px-4 py-3 align-middle;
+  }
+
+  .data-table tbody tr {
+    @apply transition hover:bg-amber-50/60;
+  }
+
+  .status-pill {
+    @apply inline-flex rounded-full px-3 py-1 text-xs font-bold;
+  }
+
+  .empty-state {
+    @apply rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-8 text-center text-sm text-slate-500;
+  }
+
+  .error-box {
+    @apply rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700;
+  }
+}

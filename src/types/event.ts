@@ -1,0 +1,98 @@
+export type EventRevenueModel = "CLOSED_ORGANIZATION" | "TICKETED_EVENT" | "HYBRID";
+export type EventRevenueType = "CUSTOMER_PAYMENT" | "TICKET_SALE" | "DOOR_SALE" | "PLATFORM_SETTLEMENT" | "SPONSORSHIP" | "OTHER";
+
+export type EventItem = {
+  id: number;
+  title: string;
+  description?: string;
+  eventDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  venueName: string;
+  maxCapacity: number;
+  expectedGuestCount: number;
+  targetProfitMargin: number;
+  revenueModel: EventRevenueModel;
+  primaryContactId?: number | null;
+  agreedRevenue?: number | null;
+  ticketPrice?: number | null;
+  targetTicketCount?: number | null;
+  complimentaryGuestCount: number;
+  sponsorRevenueTarget?: number | null;
+  targetRevenueAmount?: number | null;
+  targetProfitAmount?: number | null;
+  status: "PLANNING" | "ON_SALE" | "COMPLETED" | "CANCELLED";
+  suggestedTicketPrice?: number | null;
+  finalTicketPrice?: number | null;
+  depositRequired: boolean;
+  minimumDepositAmount?: number | null;
+  costFinalized: boolean;
+  consumptionFinalized: boolean;
+  pricingFinalized: boolean;
+  reservationReady: boolean;
+  createdAt: string;
+};
+
+export type EventCreateRequest = {
+  title: string;
+  description?: string;
+  eventDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
+  venueName: string;
+  maxCapacity: number;
+  expectedGuestCount: number;
+  targetProfitMargin: number;
+  revenueModel: EventRevenueModel;
+  primaryContactId?: number | null;
+  agreedRevenue?: number | null;
+  ticketPrice?: number | null;
+  targetTicketCount?: number | null;
+  complimentaryGuestCount?: number;
+  sponsorRevenueTarget?: number | null;
+  targetRevenueAmount?: number | null;
+  targetProfitAmount?: number | null;
+  depositRequired: boolean;
+  minimumDepositAmount?: number | null;
+};
+
+export type EventRevenueRequest = {
+  revenueType: EventRevenueType;
+  transactionDate: string;
+  amount: number;
+  accountId?: number | null;
+  paymentMethodId?: number | null;
+  categoryId: number;
+  revenueChannelId?: number | null;
+  contactId?: number | null;
+  guestCount?: number | null;
+  description?: string | null;
+};
+
+export type EventSummary = {
+  eventId: number;
+  eventTitle: string;
+  eventDate: string;
+  venueName: string;
+  status: string;
+  maxCapacity: number;
+  expectedGuestCount: number;
+  finalTicketPrice?: number | null;
+  suggestedTicketPrice?: number | null;
+  costFinalized: boolean;
+  consumptionFinalized: boolean;
+  pricingFinalized: boolean;
+  reservationReady: boolean;
+  totalReservationCount: number;
+  activeReservationCount: number;
+  confirmedGuestCount: number;
+  pendingDepositCount: number;
+  paidDepositCount: number;
+  totalDepositAmount: number;
+  estimatedTicketRevenue: number;
+  estimatedTotalCost: number;
+  estimatedProfit: number;
+  estimatedProfitMargin: number;
+  totalConsumptionPlanCost: number;
+  categoryBreakdown?: { categoryName: string; totalCost: number }[];
+};
