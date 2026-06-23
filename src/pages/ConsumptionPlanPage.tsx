@@ -9,13 +9,14 @@ import { resolveApiError } from "../types/api";
 import type { ConsumptionPlan, ConsumptionPlanRequest } from "../types/consumption";
 import type { CostCategory } from "../types/cost";
 import type { EventItem } from "../types/event";
-import type { InventoryItem } from "../types/inventory";
+import type { InventoryItem, InventoryUnit } from "../types/inventory";
 import { formatMoney } from "../utils";
 
 const initialForm: ConsumptionPlanRequest = {
   inventoryItemId: 0,
-  category: "İçki",
+  category: "Icecek",
   estimatedConsumptionPerPerson: 1,
+  inputUnit: "PIECE",
   wastePercentage: 10,
   notes: ""
 };
@@ -24,6 +25,7 @@ const toForm = (item: ConsumptionPlan): ConsumptionPlanRequest => ({
   inventoryItemId: item.inventoryItemId ?? 0,
   category: item.category,
   estimatedConsumptionPerPerson: item.estimatedConsumptionPerPerson,
+  inputUnit: item.inputUnit,
   expectedGuestCount: item.expectedGuestCount,
   wastePercentage: item.wastePercentage,
   notes: item.notes || ""
@@ -47,6 +49,7 @@ export function ConsumptionPlanPage() {
       costApi.categories(),
       inventoryApi.items()
     ]);
+
     setEvent((eventRes.data as ApiResponse<EventItem>).data);
     setItems((planRes.data as ApiResponse<ConsumptionPlan[]>).data);
 
@@ -56,11 +59,15 @@ export function ConsumptionPlanPage() {
     const stockRows = (inventoryRes.data as ApiResponse<InventoryItem[]>).data;
     setInventoryItems(stockRows);
 
-    setForm((prev) => ({
-      ...prev,
-      category: prev.category || categoryRows[0]?.name || "",
-      inventoryItemId: prev.inventoryItemId || stockRows[0]?.id || 0
-    }));
+    setForm((prev) => {
+      const selected = stockRows.find((item) => item.id === prev.inventoryItemId) ?? stockRows[0];
+      return {
+        ...prev,
+        category: prev.category || categoryRows[0]?.name || "",
+        inventoryItemId: prev.inventoryItemId || stockRows[0]?.id || 0,
+        inputUnit: selected ? compatibleUnits(selected)[0] : prev.inputUnit
+      };
+    });
   };
 
   useEffect(() => {
@@ -69,10 +76,12 @@ export function ConsumptionPlanPage() {
 
   const reset = () => {
     setEditingId(null);
+    const selected = inventoryItems[0];
     setForm({
       ...initialForm,
       category: categories[0]?.name || initialForm.category,
-      inventoryItemId: inventoryItems[0]?.id || 0
+      inventoryItemId: selected?.id || 0,
+      inputUnit: selected ? compatibleUnits(selected)[0] : initialForm.inputUnit
     });
   };
 
@@ -97,7 +106,7 @@ export function ConsumptionPlanPage() {
   };
 
   const remove = async (row: ConsumptionPlan) => {
-    if (!window.confirm(`${row.productName} planı silinsin mi?`)) return;
+    if (!window.confirm(`${row.productName} plani silinsin mi?`)) return;
     setError("");
     try {
       await consumptionApi.remove(row.id);
@@ -119,24 +128,27 @@ export function ConsumptionPlanPage() {
 
   const expectedGuestCount = event?.expectedGuestCount ?? form.expectedGuestCount ?? 0;
   const selectedInventoryItem = inventoryItems.find((item) => item.id === Number(form.inventoryItemId)) ?? null;
-  const requiredPreview =
-    Number(form.estimatedConsumptionPerPerson || 0) *
-    Number(expectedGuestCount || 0) *
-    (1 + Number(form.wastePercentage || 0) / 100);
+  const inputUnitOptions = selectedInventoryItem ? compatibleUnits(selectedInventoryItem) : [];
+  const convertedPerPerson = selectedInventoryItem
+    ? convertToStockUnit(selectedInventoryItem, form.inputUnit, Number(form.estimatedConsumptionPerPerson || 0))
+    : 0;
+  const requiredPreview = convertedPerPerson
+    * Number(expectedGuestCount || 0)
+    * (1 + Number(form.wastePercentage || 0) / 100);
   const totalCost = requiredPreview * Number(selectedInventoryItem?.unitCost || 0);
 
   return (
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">Satın Alma Planı</div>
-          <h2 className="page-title">Tüketim planı</h2>
+          <div className="eyebrow">Satin Alma Plani</div>
+          <h2 className="page-title">Tuketim plani</h2>
           <p className="page-subtitle">
-            Tüketim planını stoktan seçilen kalemlerle kurun; kişi sayısı ve birim maliyet otomatik gelsin.
+            Urunu secin, kisi basi hedefi ister sise ister ml ister gram bazli girin; sistem stok birimine cevirsin.
           </p>
         </div>
         <Link to={`/events/${id}`} className="btn-secondary">
-          Etkinlik detayına dön
+          Etkinlik detayina don
         </Link>
       </div>
 
@@ -144,12 +156,12 @@ export function ConsumptionPlanPage() {
 
       {event && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Metric title="Etkinlik kişi sayısı" value={event.expectedGuestCount} />
+          <Metric title="Etkinlik kisi sayisi" value={event.expectedGuestCount} />
           <Metric
             title="Gelir modeli"
             value={
               event.revenueModel === "CLOSED_ORGANIZATION"
-                ? "Kapalı organizasyon"
+                ? "Kapali organizasyon"
                 : event.revenueModel === "TICKETED_EVENT"
                   ? "Biletli etkinlik"
                   : "Karma etkinlik"
@@ -161,10 +173,10 @@ export function ConsumptionPlanPage() {
 
       <section className="section-card">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-xl font-black">{editingId ? "Planı düzenle" : "Plan kalemi ekle"}</h3>
+          <h3 className="text-xl font-black">{editingId ? "Plani duzenle" : "Plan kalemi ekle"}</h3>
           {editingId && (
             <button className="btn-secondary" onClick={reset}>
-              Vazgeç
+              Vazgec
             </button>
           )}
         </div>
@@ -174,11 +186,18 @@ export function ConsumptionPlanPage() {
             <select
               className="input-field"
               value={form.inventoryItemId}
-              onChange={(e) => setForm({ ...form, inventoryItemId: Number(e.target.value) })}
+              onChange={(e) => {
+                const selected = inventoryItems.find((item) => item.id === Number(e.target.value));
+                setForm({
+                  ...form,
+                  inventoryItemId: Number(e.target.value),
+                  inputUnit: selected ? compatibleUnits(selected)[0] : form.inputUnit
+                });
+              }}
               required
             >
               <option value={0} disabled>
-                Stoktan kalem seçin
+                Stoktan kalem secin
               </option>
               {inventoryItems.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -203,7 +222,7 @@ export function ConsumptionPlanPage() {
             </select>
           </Field>
 
-          <Field label="Kişi başı tüketim">
+          <Field label="Kisi basi tuketim hedefi">
             <input
               className="input-field"
               type="number"
@@ -214,7 +233,22 @@ export function ConsumptionPlanPage() {
             />
           </Field>
 
-          <Field label="Beklenen kişi">
+          <Field label="Olcu birimi">
+            <select
+              className="input-field"
+              value={form.inputUnit}
+              onChange={(e) => setForm({ ...form, inputUnit: e.target.value as InventoryUnit })}
+              required
+            >
+              {inputUnitOptions.map((unit) => (
+                <option key={unit} value={unit}>
+                  {unitLabel(unit)}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Beklenen kisi">
             <input className="input-field" type="number" value={expectedGuestCount} disabled />
           </Field>
 
@@ -238,7 +272,7 @@ export function ConsumptionPlanPage() {
               className="input-field"
               value={selectedInventoryItem ? unitLabel(selectedInventoryItem.unit) : ""}
               disabled
-              placeholder="Kalem seçildiğinde dolar"
+              placeholder="Kalem secildiginde dolar"
             />
           </Field>
 
@@ -249,6 +283,13 @@ export function ConsumptionPlanPage() {
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
             />
           </Field>
+
+          <div className="rounded-2xl bg-slate-50 px-4 py-3">
+            <div className="field-label">Kisi basi donusen miktar</div>
+            <div className="font-black text-slate-900">
+              {convertedPerPerson.toFixed(4)} {selectedInventoryItem ? unitLabel(selectedInventoryItem.unit) : ""}
+            </div>
+          </div>
 
           <div className="rounded-2xl bg-amber-50 px-4 py-3">
             <div className="field-label">Gerekli miktar</div>
@@ -268,7 +309,7 @@ export function ConsumptionPlanPage() {
         </form>
 
         {inventoryItems.length === 0 && (
-          <p className="mt-3 text-sm text-amber-700">Önce Stok / Fire ekranından stok kalemi ekleyin.</p>
+          <p className="mt-3 text-sm text-amber-700">Once Stok / Fire ekranindan stok kalemi ekleyin.</p>
         )}
       </section>
 
@@ -277,7 +318,7 @@ export function ConsumptionPlanPage() {
           <div>
             <h3 className="text-xl font-black">Plan listesi</h3>
             <p className="text-sm text-slate-500">
-              Finalize edildiğinde her tüketim kalemi maliyetlere ayrı satır olarak aktarılır. Sonra maliyetler ekranında tüm giderleri finalize edin.
+              Finalize edildiginde her tuketim kalemi maliyetlere ayri satir olarak aktarilir.
             </p>
           </div>
           <button className="btn-success" onClick={finalizeConsumption} disabled={items.length === 0}>
@@ -286,19 +327,19 @@ export function ConsumptionPlanPage() {
         </div>
 
         {items.length === 0 ? (
-          <div className="empty-state">Henüz tüketim planı yok.</div>
+          <div className="empty-state">Henuz tuketim plani yok.</div>
         ) : (
           <div className="data-table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Ürün</th>
+                  <th>Urun</th>
                   <th>Kategori</th>
-                  <th>Kişi başı</th>
+                  <th>Kisi basi</th>
                   <th>Fire</th>
                   <th>Gerekli miktar</th>
                   <th>Toplam maliyet</th>
-                  <th>İşlemler</th>
+                  <th>Islemler</th>
                 </tr>
               </thead>
               <tbody>
@@ -306,9 +347,9 @@ export function ConsumptionPlanPage() {
                   <tr key={item.id}>
                     <td className="font-bold">{item.productName}</td>
                     <td>{item.category}</td>
-                    <td>{item.estimatedConsumptionPerPerson}</td>
+                    <td>{item.estimatedConsumptionPerPerson} {unitLabel(item.inputUnit)}</td>
                     <td>%{item.wastePercentage}</td>
-                    <td>{Number(item.requiredQuantity).toFixed(2)}</td>
+                    <td>{Number(item.requiredQuantity).toFixed(2)} {item.stockUnit ? unitLabel(item.stockUnit) : ""}</td>
                     <td className="font-black">{formatMoney(item.totalCost)}</td>
                     <td>
                       <div className="flex gap-2">
@@ -320,7 +361,7 @@ export function ConsumptionPlanPage() {
                             window.scrollTo({ top: 0, behavior: "smooth" });
                           }}
                         >
-                          Düzenle
+                          Duzenle
                         </button>
                         <button
                           className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700"
@@ -359,10 +400,51 @@ function Metric({ title, value }: { title: string; value: string | number }) {
   );
 }
 
-function unitLabel(unit: InventoryItem["unit"]) {
+function compatibleUnits(item: InventoryItem): InventoryUnit[] {
+  switch (item.unit) {
+    case "BOTTLE":
+      return ["BOTTLE", "MILLILITER", "LITER"];
+    case "MILLILITER":
+      return ["MILLILITER", "LITER"];
+    case "LITER":
+      return ["LITER", "MILLILITER"];
+    case "GRAM":
+      return ["GRAM", "KILOGRAM"];
+    case "KILOGRAM":
+      return ["KILOGRAM", "GRAM"];
+    case "PIECE":
+      return ["PIECE"];
+    default:
+      return [item.unit];
+  }
+}
+
+function convertToStockUnit(item: InventoryItem, inputUnit: InventoryUnit, amount: number) {
+  if (item.unit === inputUnit) {
+    return amount;
+  }
+
+  if (item.unit === "BOTTLE") {
+    const volume = Number(item.bottleVolumeMl || 0);
+    if (volume <= 0) {
+      return 0;
+    }
+    if (inputUnit === "MILLILITER") return amount / volume;
+    if (inputUnit === "LITER") return (amount * 1000) / volume;
+  }
+
+  if (item.unit === "MILLILITER" && inputUnit === "LITER") return amount * 1000;
+  if (item.unit === "LITER" && inputUnit === "MILLILITER") return amount / 1000;
+  if (item.unit === "GRAM" && inputUnit === "KILOGRAM") return amount * 1000;
+  if (item.unit === "KILOGRAM" && inputUnit === "GRAM") return amount / 1000;
+
+  return amount;
+}
+
+function unitLabel(unit: InventoryUnit) {
   switch (unit) {
     case "BOTTLE":
-      return "Şişe";
+      return "Sise";
     case "MILLILITER":
       return "ml";
     case "GRAM":

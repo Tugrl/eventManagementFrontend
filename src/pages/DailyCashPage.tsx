@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { financeApi } from "../api/financeApi";
 import { contactApi } from "../api/contactApi";
 import { eventApi } from "../api/eventApi";
+import { reservationApi } from "../api/reservationApi";
 import type { ApiResponse } from "../types/api";
 import { resolveApiError } from "../types/api";
 import type { EventItem } from "../types/event";
 import type { Contact } from "../types/contact";
+import type { ReservationItem } from "../types/reservation";
 import type {
   DailyCashCloseRequest,
   DailyCashReport,
@@ -18,7 +21,7 @@ import type {
   PaymentMethod,
   RevenueChannel
 } from "../types/finance";
-import { formatMoney, statusLabel } from "../utils";
+import { formatMoney, pillClass, statusLabel } from "../utils";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -55,19 +58,81 @@ export function DailyCashPage() {
   const [channels, setChannels] = useState<RevenueChannel[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [reservations, setReservations] = useState<ReservationItem[]>([]);
   const [form, setForm] = useState<FinancialTransactionRequest>(initialTransactionForm);
   const [closeForm, setCloseForm] = useState<DailyCashCloseRequest>(initialCloseForm);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const selectedType = form.transactionType;
+  const categoryMap = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const filteredCategories = useMemo(
     () => categories.filter((category) => String(category.categoryType) === selectedType),
     [categories, selectedType]
   );
+  const reservationDeposits = useMemo(
+    () => transactions.filter((row) => row.operationSource === "RESERVATION_PAYMENT"),
+    [transactions]
+  );
+  const companyExpenses = useMemo(
+    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "GENERAL_EXPENSE"),
+    [categoryMap, transactions]
+  );
+  const fixedStaffTransactions = useMemo(
+    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "FIXED_STAFF"),
+    [categoryMap, transactions]
+  );
+  const extraStaffTransactions = useMemo(
+    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "EXTRA_STAFF"),
+    [categoryMap, transactions]
+  );
+  const inventoryConsumptionTransactions = useMemo(
+    () => transactions.filter((row) => row.operationSource === "INVENTORY_USAGE" || categoryMap.get(row.categoryId)?.operationGroup === "INVENTORY_CONSUMPTION"),
+    [categoryMap, transactions]
+  );
+  const inventoryWasteTransactions = useMemo(
+    () => transactions.filter((row) => row.operationSource === "INVENTORY_WASTE" || categoryMap.get(row.categoryId)?.operationGroup === "INVENTORY_WASTE"),
+    [categoryMap, transactions]
+  );
+  const contactCollections = useMemo(
+    () => transactions.filter((row) => row.operationSource === "CONTACT_COLLECTION"),
+    [transactions]
+  );
+  const contactPayments = useMemo(
+    () => transactions.filter((row) => row.operationSource === "CONTACT_PAYMENT"),
+    [transactions]
+  );
+  const todayEvents = useMemo(
+    () => events
+      .filter((event) => event.eventDate === date)
+      .sort((a, b) => `${a.startTime || "99:99"}${a.title}`.localeCompare(`${b.startTime || "99:99"}${b.title}`)),
+    [date, events]
+  );
+  const todayReservations = useMemo(
+    () => reservations
+      .filter((item) => item.eventDate === date)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [date, reservations]
+  );
+  const todayActiveReservations = useMemo(
+    () => todayReservations.filter((item) => item.reservationStatus === "ACTIVE"),
+    [todayReservations]
+  );
+  const todayPendingReservations = useMemo(
+    () => todayActiveReservations.filter((item) => item.depositStatus !== "PAID"),
+    [todayActiveReservations]
+  );
+  const operationBlocks = useMemo(() => [
+    { title: "Rezervasyon kaporalari", amount: reservationDeposits.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${reservationDeposits.length} hareket` },
+    { title: "Genel giderler", amount: companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${companyExpenses.length} hareket` },
+    { title: "Sabit personel", amount: fixedStaffTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${fixedStaffTransactions.length} hareket` },
+    { title: "Ek personel", amount: extraStaffTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${extraStaffTransactions.length} hareket` },
+    { title: "Stok tuketim", amount: inventoryConsumptionTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${inventoryConsumptionTransactions.length} hareket` },
+    { title: "Stok fire", amount: inventoryWasteTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${inventoryWasteTransactions.length} hareket` }
+  ], [companyExpenses, extraStaffTransactions, fixedStaffTransactions, inventoryConsumptionTransactions, inventoryWasteTransactions, reservationDeposits]);
 
   const load = async (targetDate = date) => {
-    const [summaryRes, transactionRes, cashReportRes, accountRes, paymentRes, categoryRes, channelRes, eventRes, contactRes] = await Promise.all([
+    const [summaryRes, transactionRes, cashReportRes, accountRes, paymentRes, categoryRes, channelRes, eventRes, contactRes, reservationRes] = await Promise.all([
       financeApi.dailySummary(targetDate),
       financeApi.transactions(targetDate, targetDate),
       financeApi.cashReports(targetDate, targetDate),
@@ -76,7 +141,8 @@ export function DailyCashPage() {
       financeApi.categories(),
       financeApi.revenueChannels(),
       eventApi.list(),
-      contactApi.list()
+      contactApi.list(),
+      reservationApi.listAll()
     ]);
     const summaryData = (summaryRes.data as ApiResponse<DailyCashSummary>).data;
     const transactionRows = (transactionRes.data as ApiResponse<FinancialTransaction[]>).data;
@@ -87,6 +153,7 @@ export function DailyCashPage() {
     const channelRows = (channelRes.data as ApiResponse<RevenueChannel[]>).data;
     const eventRows = (eventRes.data as ApiResponse<EventItem[]>).data;
     const contactRows = (contactRes.data as ApiResponse<Contact[]>).data;
+    const reservationRows = (reservationRes.data as ApiResponse<ReservationItem[]>).data;
 
     setSummary(summaryData);
     setCashReport(cashReportRows[0] ?? null);
@@ -97,6 +164,7 @@ export function DailyCashPage() {
     setChannels(channelRows);
     setEvents(eventRows);
     setContacts(contactRows);
+    setReservations(reservationRows);
 
     const firstCategory = categoryRows.find((category) => category.categoryType === form.transactionType);
     setForm((prev) => ({
@@ -216,9 +284,9 @@ export function DailyCashPage() {
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">Gün Sonu</div>
-          <h2 className="page-title">Bugün ve kasa</h2>
-          <p className="page-subtitle">Gelir, gider ve kasa kapanışını tek ekrandan takip edin.</p>
+          <div className="eyebrow">Bugün</div>
+          <h2 className="page-title">Günlük operasyon merkezi</h2>
+          <p className="page-subtitle">Gelir, gider, personel, stok ve kapanış akışını tek yerden yönetin.</p>
         </div>
         <label className="block min-w-52">
           <span className="field-label">Tarih</span>
@@ -239,9 +307,53 @@ export function DailyCashPage() {
       )}
 
       <section className="section-card">
+        <div className="mb-4">
+          <h3 className="text-xl font-black">Bugünün mekan akışı</h3>
+          <p className="text-sm text-slate-500">Etkinlik, rezervasyon ve kapora tarafını muhasebe akışıyla birlikte aynı yerden görün.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <Metric title="Bugünkü etkinlik" value={todayEvents.length} />
+          <Metric title="Aktif rezervasyon" value={todayActiveReservations.length} />
+          <Metric title="Bekleyen kapora" value={todayPendingReservations.length} />
+          <Metric title="Rezervasyon kişi" value={todayActiveReservations.reduce((sum, item) => sum + item.guestCount, 0)} />
+        </div>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4">
+          <h3 className="text-xl font-black">Gunluk muhasebe bloklari</h3>
+          <p className="text-sm text-slate-500">Kapora, genel gider, personel ve stok maliyetleri gunluk operasyon diliyle ayrildi.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {operationBlocks.map((block) => (
+            <div key={block.title} className="rounded-3xl border border-stone-200 bg-white p-4">
+              <div className="font-black text-slate-950">{block.title}</div>
+              <div className="mt-2 text-2xl font-black text-slate-950">{formatMoney(block.amount)}</div>
+              <div className="mt-1 text-xs text-slate-500">{block.hint}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4">
+          <h3 className="text-xl font-black">Bugünün operasyon akışı</h3>
+          <p className="text-sm text-slate-500">Gün içinde en sık kullanılacak alanlara buradan hızlı geçin.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <QuickLink to="/reservations" title="Rezervasyonlar" hint="Kapora, tahsilat ve rezervasyon listesi" />
+          <QuickLink to="/company-expenses" title="Genel giderler" hint="Etkinliğe bağlı olmayan şirket giderleri" />
+          <QuickLink to="/staff" title="Personel" hint="Sabit ekip, ek personel ve servis puanları" />
+          <QuickLink to="/staff/inventory" title="Stok" hint="Ürünler, güncel miktarlar ve stok hareketleri" />
+          <QuickLink to="/contacts" title="Cari hareketler" hint="Tahsilat ve ödemeleri bağlayın" />
+          <QuickLink to="/reports" title="Raporlar" hint="Gün sonu, toplamlar ve karlılık" />
+        </div>
+      </section>
+
+      <section className="section-card">
         <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
-            <h3 className="text-xl font-black">Hızlı hareket</h3>
+            <h3 className="text-xl font-black">Hızlı finans hareketi</h3>
             <p className="text-sm text-slate-500">Gelir veya gider kaydını günlük kasaya ekleyin.</p>
           </div>
           <div className="flex rounded-2xl border border-stone-200 bg-white p-1">
@@ -298,6 +410,136 @@ export function DailyCashPage() {
           </button>
         </form>
       </section>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="section-card">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xl font-black">Bugünkü etkinlik planı</h3>
+              <p className="text-sm text-slate-500">Bugün sahada takip edilecek etkinlikler ve rezervasyon yoğunluğu.</p>
+            </div>
+            <Link to="/events" className="btn-secondary">Tüm etkinlikler</Link>
+          </div>
+          {todayEvents.length === 0 ? (
+            <div className="empty-state">Bu tarih için etkinlik bulunmuyor.</div>
+          ) : (
+            <div className="space-y-3">
+              {todayEvents.map((event) => {
+                const eventReservations = todayActiveReservations.filter((item) => item.eventId === event.id);
+                const pendingCount = eventReservations.filter((item) => item.depositStatus !== "PAID").length;
+                return (
+                  <div key={event.id} className="rounded-3xl border border-stone-200 bg-white p-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                      <div>
+                        <div className="font-black text-slate-950">{event.title}</div>
+                        <div className="mt-1 text-sm text-slate-500">{event.startTime ? `${event.startTime} - ${event.venueName}` : event.venueName}</div>
+                      </div>
+                      <Link to={`/events/${event.id}`} className="btn-secondary !px-3 !py-2">Detay</Link>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                      <MiniValue label="Durum" value={statusLabel(event.status)} />
+                      <MiniValue label="Rezervasyon" value={eventReservations.length} />
+                      <MiniValue label="Kapora bekleyen" value={pendingCount} />
+                      <MiniValue label="Beklenen kişi" value={event.expectedGuestCount} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="section-card">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xl font-black">Bugünkü rezervasyon listesi</h3>
+              <p className="text-sm text-slate-500">Telefon, otomatik ve diğer kanallardan gelen günlük rezervasyon akışı.</p>
+            </div>
+            <Link to="/reservations" className="btn-secondary">Rezervasyon ekranı</Link>
+          </div>
+          {todayActiveReservations.length === 0 ? (
+            <div className="empty-state">Bu tarih için aktif rezervasyon yok.</div>
+          ) : (
+            <div className="space-y-3">
+              {todayActiveReservations.slice(0, 6).map((item) => (
+                <div key={item.id} className="rounded-3xl border border-stone-200 bg-white p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="font-black text-slate-950">{item.customerName}</div>
+                      <div className="mt-1 text-sm text-slate-500">{item.eventTitle}</div>
+                    </div>
+                    <span className={pillClass(item.depositStatus)}>{statusLabel(item.depositStatus)}</span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <MiniValue label="Kişi" value={item.guestCount} />
+                    <MiniValue label="Masa" value={item.tableNumber || "-"} />
+                    <MiniValue label="Ödenen" value={formatMoney(item.paidAmount)} />
+                    <MiniValue label="Kalan" value={formatMoney(item.remainingAmount)} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="section-card">
+          <h3 className="mb-4 text-xl font-black">Bugunun kapora ve cari akisi</h3>
+          {reservationDeposits.length + contactCollections.length + contactPayments.length === 0 ? (
+            <div className="empty-state">Bugun kapora veya cari hareket yok.</div>
+          ) : (
+            <div className="space-y-3">
+              {[...reservationDeposits, ...contactCollections, ...contactPayments]
+                .sort((a, b) => b.id - a.id)
+                .slice(0, 8)
+                .map((row) => (
+                  <div key={row.id} className="rounded-lg border border-stone-200 bg-white p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <div className="font-black text-slate-950">{row.categoryName || "-"}</div>
+                          <span className={row.operationSource === "RESERVATION_PAYMENT" ? "status-pill bg-emerald-100 text-emerald-800" : row.operationSource === "CONTACT_COLLECTION" ? "status-pill bg-slate-100 text-slate-800" : "status-pill bg-red-100 text-red-800"}>
+                            {row.operationSource === "RESERVATION_PAYMENT" ? "Kapora" : row.operationSource === "CONTACT_COLLECTION" ? "Cari tahsilat" : "Cari odeme"}
+                          </span>
+                        </div>
+                        <div className="text-sm text-slate-500">{row.description || "-"}</div>
+                      </div>
+                      <div className="font-black text-slate-950">{formatMoney(row.amount)}</div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+
+        <section className="section-card">
+          <h3 className="mb-4 text-xl font-black">Bugunun maliyet akisi</h3>
+          {companyExpenses.length + fixedStaffTransactions.length + extraStaffTransactions.length + inventoryConsumptionTransactions.length + inventoryWasteTransactions.length === 0 ? (
+            <div className="empty-state">Bugun maliyet hareketi yok.</div>
+          ) : (
+            <div className="space-y-3">
+              {[...companyExpenses, ...fixedStaffTransactions, ...extraStaffTransactions, ...inventoryConsumptionTransactions, ...inventoryWasteTransactions]
+                .sort((a, b) => b.id - a.id)
+                .slice(0, 8)
+                .map((row) => (
+                  <div key={row.id} className="rounded-lg border border-stone-200 bg-white p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <div className="font-black text-slate-950">{row.categoryName || "-"}</div>
+                          <span className="status-pill bg-slate-100 text-slate-800">{blockLabel(row, categoryMap)}</span>
+                        </div>
+                        <div className="text-sm text-slate-500">{row.description || "-"}</div>
+                      </div>
+                      <div className="font-black text-slate-950">{formatMoney(row.amount)}</div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
         <section className="section-card">
@@ -392,6 +634,34 @@ function Metric({ title, value }: { title: string; value: string | number }) {
   return <div className="metric-card"><div className="metric-label">{title}</div><div className="metric-value">{value}</div></div>;
 }
 
+function MiniValue({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-2xl bg-stone-50 px-3 py-3">
+      <div className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">{label}</div>
+      <div className="mt-1 text-sm font-black text-slate-950">{value}</div>
+    </div>
+  );
+}
+
+function QuickLink({ to, title, hint }: { to: string; title: string; hint: string }) {
+  return (
+    <Link to={to} className="rounded-3xl border border-stone-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
+      <div className="font-black text-slate-950">{title}</div>
+      <div className="mt-1 text-sm text-slate-500">{hint}</div>
+    </Link>
+  );
+}
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block"><span className="field-label">{label}</span>{children}</label>;
+}
+
+function blockLabel(row: FinancialTransaction, categoryMap: Map<number, FinancialCategory>) {
+  const group = categoryMap.get(row.categoryId)?.operationGroup;
+  if (group === "GENERAL_EXPENSE") return "Genel gider";
+  if (group === "FIXED_STAFF") return "Sabit personel";
+  if (group === "EXTRA_STAFF") return "Ek personel";
+  if (row.operationSource === "INVENTORY_WASTE" || group === "INVENTORY_WASTE") return "Stok fire";
+  if (row.operationSource === "INVENTORY_USAGE" || group === "INVENTORY_CONSUMPTION") return "Stok tuketim";
+  return "Maliyet";
 }

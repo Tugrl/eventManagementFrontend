@@ -1,3 +1,5 @@
+export type ReservationChannel = "PHONE" | "WHATSAPP" | "INSTAGRAM" | "WALK_IN" | "AUTOMATIC" | "OTHER";
+
 export type ReservationItem = {
   id: number;
   customerName: string;
@@ -8,6 +10,7 @@ export type ReservationItem = {
   customerPhone: string;
   customerEmail?: string | null;
   guestCount: number;
+  reservationChannel: ReservationChannel;
   tableNumber?: string | null;
   depositAmount: number;
   finalTicketPrice: number;
@@ -25,8 +28,9 @@ export type ReservationRequest = {
   customerPhone: string;
   customerEmail?: string;
   guestCount: number;
+  reservationChannel: ReservationChannel;
   tableNumber?: string;
-  depositAmount: number;
+  depositAmount?: number;
   notes?: string;
 };
 

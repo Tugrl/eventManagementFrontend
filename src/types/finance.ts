@@ -2,9 +2,37 @@ export type AccountType = "CASH" | "CARD" | "BANK" | "OTHER";
 export type PaymentMethodType = "CASH" | "CARD" | "BANK" | "CURRENT_ACCOUNT" | "OTHER";
 export type FinancialCategoryType = "INCOME" | "EXPENSE";
 export type FinancialScope = "COMPANY" | "EVENT" | "BOTH";
+export type OperationGroup =
+  | "GENERAL_EXPENSE"
+  | "FIXED_STAFF"
+  | "EXTRA_STAFF"
+  | "INVENTORY_CONSUMPTION"
+  | "INVENTORY_WASTE"
+  | "CURRENT_ACCOUNT"
+  | "RESERVATION_DEPOSIT"
+  | "RESERVATION_BALANCE"
+  | "EVENT_REVENUE"
+  | "EVENT_EXPENSE"
+  | "OTHER";
+export type OperationSource =
+  | "MANUAL"
+  | "FINANCE_DOCUMENT_SETTLEMENT"
+  | "RESERVATION_PAYMENT"
+  | "EVENT_REVENUE"
+  | "COMPANY_EXPENSE"
+  | "EVENT_CLOSING_COST"
+  | "STAFF_PAYOUT"
+  | "INVENTORY_USAGE"
+  | "INVENTORY_WASTE"
+  | "CONTACT_COLLECTION"
+  | "CONTACT_PAYMENT"
+  | "SYSTEM_ADJUSTMENT";
+export type OperationContext = "COMPANY" | "EVENT" | "BUSINESS_DAY" | "CONTACT" | "RESERVATION";
 export type RevenueChannelType = "DIRECT_SALE" | "TICKET_PLATFORM" | "PARKING" | "SERVICE_FEE" | "EXTRA_SALE" | "CURRENT_ACCOUNT" | "OTHER";
 export type FinancialTransactionType = "INCOME" | "EXPENSE";
 export type FinancialTransactionStatus = "ACTIVE" | "VOIDED";
+export type FinanceDocumentType = "INCOME" | "EXPENSE";
+export type FinanceDocumentStatus = "OPEN" | "PARTIALLY_SETTLED" | "SETTLED" | "VOIDED";
 
 export interface FinancialAccount {
   id: number;
@@ -35,6 +63,7 @@ export interface FinancialCategory {
   name: string;
   categoryType: FinancialCategoryType;
   scope: FinancialScope;
+  operationGroup: OperationGroup;
   description: string | null;
   isDefault: boolean;
 }
@@ -44,6 +73,7 @@ export interface FinancialCategoryRequest {
   name: string;
   categoryType: FinancialCategoryType;
   scope: FinancialScope;
+  operationGroup: OperationGroup;
   description?: string | null;
 }
 
@@ -78,6 +108,9 @@ export interface FinancialTransaction {
   amount: number;
   guestCount: number | null;
   description: string | null;
+  operationSource: OperationSource;
+  operationContext: OperationContext;
+  referenceId: number | null;
   status: FinancialTransactionStatus;
   createdAt: string;
 }
@@ -94,6 +127,89 @@ export interface FinancialTransactionRequest {
   amount: number;
   guestCount?: number | null;
   description?: string | null;
+  operationSource?: OperationSource | null;
+  operationContext?: OperationContext | null;
+  referenceId?: number | null;
+}
+
+export interface FinancialTransactionFilters {
+  transactionType?: FinancialTransactionType;
+  accountId?: number;
+  categoryId?: number;
+  eventId?: number;
+  contactId?: number;
+  operationSource?: OperationSource;
+  status?: FinancialTransactionStatus;
+}
+
+export interface FinanceDocumentSettlement {
+  id: number;
+  documentId: number;
+  financialTransactionId: number | null;
+  financialTransactionStatus: FinancialTransactionStatus;
+  settlementDate: string;
+  amount: number;
+  accountId: number;
+  paymentMethodId: number | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface FinanceDocument {
+  id: number;
+  documentType: FinanceDocumentType;
+  documentScope: FinancialScope;
+  categoryId: number;
+  contactId: number | null;
+  eventId: number | null;
+  issueDate: string;
+  dueDate: string | null;
+  totalAmount: number;
+  settledAmount: number;
+  remainingAmount: number;
+  description: string | null;
+  status: FinanceDocumentStatus;
+  operationGroup: OperationGroup;
+  operationContext: OperationContext;
+  lastSettlementDate: string | null;
+  createdAt: string;
+  settlements: FinanceDocumentSettlement[];
+}
+
+export interface FinanceDocumentRequest {
+  documentType: FinanceDocumentType;
+  categoryId: number;
+  contactId?: number | null;
+  eventId?: number | null;
+  issueDate: string;
+  dueDate?: string | null;
+  amount: number;
+  description?: string | null;
+}
+
+export interface FinanceDocumentSettlementRequest {
+  settlementDate: string;
+  amount: number;
+  accountId: number;
+  paymentMethodId?: number | null;
+  notes?: string | null;
+}
+
+export interface FinanceDocumentFilters {
+  documentType?: FinanceDocumentType;
+  status?: FinanceDocumentStatus;
+  categoryId?: number;
+  contactId?: number;
+}
+
+export interface FinanceDashboardSummary {
+  paidIncome: number;
+  paidExpense: number;
+  openReceivables: number;
+  openPayables: number;
+  cashBalance: number;
+  bankBalance: number;
+  cardBalance: number;
 }
 
 export interface DailyCashSummary {

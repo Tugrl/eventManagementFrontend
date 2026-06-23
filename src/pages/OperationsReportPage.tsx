@@ -334,6 +334,10 @@ function getSectionDefinitions({
   overview: FinanceOverviewReport | null;
   categoryRows: CategoryReportRow[];
 }): Record<ReportMode, Array<{ key: SectionKey; title: string; render: () => JSX.Element }>> {
+  const paidPayouts = payouts.filter((row) => row.paymentStatus === "PAID");
+  const waitingPayouts = payouts.filter((row) => row.closingStatus === "FINALIZED" && row.paymentStatus === "UNPAID");
+  const paidPayoutTotal = paidPayouts.reduce((sum, row) => sum + Number(row.totalServiceAmount || 0), 0);
+  const waitingPayoutTotal = waitingPayouts.reduce((sum, row) => sum + Number(row.totalServiceAmount || 0), 0);
   return {
     daily: [
       {
@@ -343,7 +347,9 @@ function getSectionDefinitions({
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
             <Metric title="Kapanis adedi" value={cashReports.length} />
             <Metric title="Kasa farki" value={formatMoney(cashReports.reduce((sum, row) => sum + Number(row.cashDifference || 0), 0))} />
-            <Metric title="Servis hakedis toplami" value={formatMoney(payoutTotal)} />
+            <Metric title="Servis hakediş toplamı" value={formatMoney(payoutTotal)} />
+            <Metric title="Ödenen servis" value={formatMoney(paidPayoutTotal)} />
+            <Metric title="Bekleyen servis" value={formatMoney(waitingPayoutTotal)} />
             <Metric title="Stok tuketim / fire" value={formatMoney(usageTotal)} />
           </div>
         )
@@ -415,7 +421,8 @@ function getSectionDefinitions({
             <h3 className="mb-4 text-xl font-black">Kasa Nakit Cikislari ve Ek Kalemler</h3>
             <div className="space-y-3">
               <SummaryRow label="Sirket giderleri" value={formatMoney(companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0))} detail={`${companyExpenses.length} hareket`} />
-              <SummaryRow label="Servis hakedis tablosu" value={formatMoney(payoutTotal)} detail={`${payouts.length} kayit`} />
+              <SummaryRow label="Ödenen servis hakedişi" value={formatMoney(paidPayoutTotal)} detail={`${paidPayouts.length} kayıt`} />
+              <SummaryRow label="Bekleyen servis hakedişi" value={formatMoney(waitingPayoutTotal)} detail={`${waitingPayouts.length} kayıt`} />
               <SummaryRow label="Stok tuketim / fire" value={formatMoney(usageTotal)} detail={`${usages.length} kayit`} />
             </div>
           </section>
@@ -488,7 +495,8 @@ function getSectionDefinitions({
               <SummaryRow label="Sirket giderleri" value={formatMoney(companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0))} detail={`${companyExpenses.length} hareket`} />
               <SummaryRow label="Cari tahsilat" value={formatMoney(contactCollections.reduce((sum, row) => sum + Number(row.amount || 0), 0))} detail={`${contactCollections.length} hareket`} />
               <SummaryRow label="Cari odeme" value={formatMoney(contactPayments.reduce((sum, row) => sum + Number(row.amount || 0), 0))} detail={`${contactPayments.length} hareket`} />
-              <SummaryRow label="Servis hakedis tablosu" value={formatMoney(payoutTotal)} detail={`${payouts.length} kayit`} />
+              <SummaryRow label="Ödenen servis hakedişi" value={formatMoney(paidPayoutTotal)} detail={`${paidPayouts.length} kayıt`} />
+              <SummaryRow label="Bekleyen servis hakedişi" value={formatMoney(waitingPayoutTotal)} detail={`${waitingPayouts.length} kayıt`} />
               <SummaryRow label="Stok tuketim / fire" value={formatMoney(usageTotal)} detail={`${usages.length} kayit`} />
             </div>
           </section>
@@ -651,7 +659,8 @@ function buildExportRows({
     { bolum: "Sirket Giderleri", kayit_sayisi: companyExpenses.length, toplam: companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0) },
     { bolum: "Cari Tahsilatlar", kayit_sayisi: contactCollections.length, toplam: contactCollections.reduce((sum, row) => sum + Number(row.amount || 0), 0) },
     { bolum: "Cari Odemeler", kayit_sayisi: contactPayments.length, toplam: contactPayments.reduce((sum, row) => sum + Number(row.amount || 0), 0) },
-    { bolum: "Servis Hakedis Tablosu", kayit_sayisi: payouts.length, toplam: payouts.reduce((sum, row) => sum + Number(row.totalServiceAmount || 0), 0) },
+    { bolum: "Odenen Servis Hakedisleri", kayit_sayisi: payouts.filter((row) => row.paymentStatus === "PAID").length, toplam: payouts.filter((row) => row.paymentStatus === "PAID").reduce((sum, row) => sum + Number(row.totalServiceAmount || 0), 0) },
+    { bolum: "Bekleyen Servis Hakedisleri", kayit_sayisi: payouts.filter((row) => row.closingStatus === "FINALIZED" && row.paymentStatus === "UNPAID").length, toplam: payouts.filter((row) => row.closingStatus === "FINALIZED" && row.paymentStatus === "UNPAID").reduce((sum, row) => sum + Number(row.totalServiceAmount || 0), 0) },
     { bolum: "Stok Tuketim Fire", kayit_sayisi: usages.length, toplam: usages.reduce((sum, row) => sum + Number(row.totalConsumptionCost || 0) + Number(row.totalWasteCost || 0), 0) }
   ];
 

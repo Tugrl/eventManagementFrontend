@@ -1,0 +1,660 @@
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { contactApi } from "../api/contactApi";
+import { eventApi } from "../api/eventApi";
+import { financeApi } from "../api/financeApi";
+import type { ApiResponse } from "../types/api";
+import { resolveApiError } from "../types/api";
+import type { Contact } from "../types/contact";
+import type { EventItem } from "../types/event";
+import type {
+  FinanceDashboardSummary,
+  FinanceDocument,
+  FinanceDocumentFilters,
+  FinanceDocumentRequest,
+  FinanceDocumentSettlementRequest,
+  FinancialAccount,
+  FinancialCategory,
+  FinancialTransaction,
+  FinancialTransactionFilters,
+  FinancialTransactionStatus,
+  FinancialTransactionType,
+  OperationSource,
+  PaymentMethod,
+  RevenueChannel
+} from "../types/finance";
+import { formatMoney, pillClass } from "../utils";
+
+const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+const today = () => isoDate(new Date());
+const monthStart = () => {
+  const date = new Date();
+  date.setDate(1);
+  return isoDate(date);
+};
+
+type FinanceTab = "documents" | "transactions";
+
+type DocumentFormState = FinanceDocumentRequest & {
+  settleNow: boolean;
+  settlementDate: string;
+  settlementAccountId: number | null;
+  settlementPaymentMethodId: number | null;
+  settlementNotes: string;
+};
+
+const initialTransactionForm = {
+  transactionType: "INCOME" as FinancialTransactionType,
+  transactionDate: today(),
+  amount: 0,
+  categoryId: 0,
+  accountId: null as number | null,
+  paymentMethodId: null as number | null,
+  revenueChannelId: null as number | null,
+  eventId: null as number | null,
+  contactId: null as number | null,
+  description: ""
+};
+
+const initialDocumentForm: DocumentFormState = {
+  documentType: "EXPENSE",
+  issueDate: today(),
+  dueDate: null,
+  amount: 0,
+  categoryId: 0,
+  contactId: null,
+  eventId: null,
+  description: "",
+  settleNow: false,
+  settlementDate: today(),
+  settlementAccountId: null,
+  settlementPaymentMethodId: null,
+  settlementNotes: ""
+};
+
+const initialSettlementForm: FinanceDocumentSettlementRequest = {
+  settlementDate: today(),
+  amount: 0,
+  accountId: 0,
+  paymentMethodId: null,
+  notes: ""
+};
+
+export function FinanceTransactionsPage() {
+  const [activeTab, setActiveTab] = useState<FinanceTab>("documents");
+  const [editingDocumentId, setEditingDocumentId] = useState<number | null>(null);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<number | null>(null);
+  const [startDate, setStartDate] = useState(monthStart());
+  const [endDate, setEndDate] = useState(today());
+  const [documentFilters, setDocumentFilters] = useState<FinanceDocumentFilters>({});
+  const [transactionFilters, setTransactionFilters] = useState<FinancialTransactionFilters>({ status: "ACTIVE" });
+  const [documents, setDocuments] = useState<FinanceDocument[]>([]);
+  const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);
+  const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
+  const [categories, setCategories] = useState<FinancialCategory[]>([]);
+  const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  const [channels, setChannels] = useState<RevenueChannel[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [dashboardSummary, setDashboardSummary] = useState<FinanceDashboardSummary | null>(null);
+  const [documentForm, setDocumentForm] = useState<DocumentFormState>(initialDocumentForm);
+  const [transactionForm, setTransactionForm] = useState(initialTransactionForm);
+  const [settlementForm, setSettlementForm] = useState<FinanceDocumentSettlementRequest>(initialSettlementForm);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const totalBalance = accounts.reduce((sum, row) => sum + Number(row.currentBalance || 0), 0);
+  const periodIncome = transactions.filter((row) => row.status === "ACTIVE" && row.transactionType === "INCOME").reduce((sum, row) => sum + Number(row.amount || 0), 0);
+  const periodExpense = transactions.filter((row) => row.status === "ACTIVE" && row.transactionType === "EXPENSE").reduce((sum, row) => sum + Number(row.amount || 0), 0);
+  const companyCategories = useMemo(() => categories.filter((row) => row.scope !== "EVENT"), [categories]);
+  const documentCategories = useMemo(
+    () => companyCategories.filter((row) => row.categoryType === documentForm.documentType),
+    [companyCategories, documentForm.documentType]
+  );
+  const transactionCategories = useMemo(
+    () => categories.filter((row) => row.categoryType === transactionForm.transactionType),
+    [categories, transactionForm.transactionType]
+  );
+  const selectedDocument = useMemo(
+    () => documents.find((row) => row.id === selectedDocumentId) ?? null,
+    [documents, selectedDocumentId]
+  );
+  const eventMap = useMemo(() => new Map(events.map((row) => [row.id, row.title])), [events]);
+  const contactMap = useMemo(() => new Map(contacts.map((row) => [row.id, row.name])), [contacts]);
+  const categoryMap = useMemo(() => new Map(categories.map((row) => [row.id, row.name])), [categories]);
+
+  const loadTransactions = async (nextFilters = transactionFilters, nextStart = startDate, nextEnd = endDate) => {
+    const response = await financeApi.transactions(nextStart, nextEnd, nextFilters);
+    setTransactions((response.data as ApiResponse<FinancialTransaction[]>).data);
+  };
+
+  const loadDocuments = async (nextFilters = documentFilters, nextStart = startDate, nextEnd = endDate) => {
+    const response = await financeApi.documents(nextStart, nextEnd, nextFilters);
+    setDocuments((response.data as ApiResponse<FinanceDocument[]>).data);
+  };
+
+  const loadAll = async () => {
+    const [
+      accountRes,
+      categoryRes,
+      methodRes,
+      channelRes,
+      eventRes,
+      contactRes,
+      dashboardRes
+    ] = await Promise.all([
+      financeApi.accounts(),
+      financeApi.categories(),
+      financeApi.paymentMethods(),
+      financeApi.revenueChannels(),
+      eventApi.list(),
+      contactApi.list(),
+      financeApi.dashboardSummary()
+    ]);
+    const accountRows = (accountRes.data as ApiResponse<FinancialAccount[]>).data;
+    const categoryRows = (categoryRes.data as ApiResponse<FinancialCategory[]>).data;
+    const methodRows = (methodRes.data as ApiResponse<PaymentMethod[]>).data;
+    const channelRows = (channelRes.data as ApiResponse<RevenueChannel[]>).data;
+    const eventRows = (eventRes.data as ApiResponse<EventItem[]>).data;
+    const contactRows = (contactRes.data as ApiResponse<Contact[]>).data;
+    const summary = (dashboardRes.data as ApiResponse<FinanceDashboardSummary>).data;
+
+    setAccounts(accountRows);
+    setCategories(categoryRows);
+    setMethods(methodRows);
+    setChannels(channelRows);
+    setEvents(eventRows);
+    setContacts(contactRows);
+    setDashboardSummary(summary);
+
+    setDocumentForm((prev) => ({
+      ...prev,
+      categoryId: prev.categoryId || categoryRows.find((row) => row.scope !== "EVENT" && row.categoryType === prev.documentType)?.id || 0,
+      settlementAccountId: prev.settlementAccountId ?? accountRows[0]?.id ?? null,
+      settlementPaymentMethodId: prev.settlementPaymentMethodId ?? methodRows[0]?.id ?? null
+    }));
+    setTransactionForm((prev) => ({
+      ...prev,
+      categoryId: prev.categoryId || categoryRows.find((row) => row.categoryType === prev.transactionType)?.id || 0,
+      accountId: prev.accountId ?? accountRows[0]?.id ?? null,
+      paymentMethodId: prev.paymentMethodId ?? methodRows[0]?.id ?? null,
+      revenueChannelId: prev.revenueChannelId ?? channelRows[0]?.id ?? null
+    }));
+    setSettlementForm((prev) => ({
+      ...prev,
+      accountId: prev.accountId || accountRows[0]?.id || 0,
+      paymentMethodId: prev.paymentMethodId ?? methodRows[0]?.id ?? null
+    }));
+
+    await Promise.all([loadDocuments(), loadTransactions()]);
+  };
+
+  useEffect(() => {
+    loadAll().catch((err) => setError(resolveApiError(err)));
+  }, []);
+
+  useEffect(() => {
+    if (documentCategories.length === 0) return;
+    if (!documentCategories.some((row) => row.id === documentForm.categoryId)) {
+      setDocumentForm((prev) => ({ ...prev, categoryId: documentCategories[0].id }));
+    }
+  }, [documentCategories, documentForm.categoryId]);
+
+  useEffect(() => {
+    if (transactionCategories.length === 0) return;
+    if (!transactionCategories.some((row) => row.id === transactionForm.categoryId)) {
+      setTransactionForm((prev) => ({ ...prev, categoryId: transactionCategories[0].id }));
+    }
+  }, [transactionCategories, transactionForm.categoryId]);
+
+  useEffect(() => {
+    if (!selectedDocument) return;
+    setSettlementForm((prev) => ({
+      ...prev,
+      settlementDate: prev.settlementDate || today(),
+      amount: Number(selectedDocument.remainingAmount || 0),
+      accountId: prev.accountId || accounts[0]?.id || 0,
+      paymentMethodId: prev.paymentMethodId ?? methods[0]?.id ?? null,
+      notes: prev.notes || ""
+    }));
+  }, [selectedDocument, accounts, methods]);
+
+  const refreshFinancialState = async () => {
+    await Promise.all([
+      loadDocuments(),
+      loadTransactions(),
+      financeApi.accounts().then((res) => setAccounts((res.data as ApiResponse<FinancialAccount[]>).data)),
+      financeApi.dashboardSummary().then((res) => setDashboardSummary((res.data as ApiResponse<FinanceDashboardSummary>).data))
+    ]);
+  };
+
+  const resetDocumentForm = () => {
+    setEditingDocumentId(null);
+    setDocumentForm({
+      ...initialDocumentForm,
+      issueDate: today(),
+      categoryId: companyCategories.find((row) => row.categoryType === "EXPENSE")?.id ?? companyCategories[0]?.id ?? 0,
+      settlementDate: today(),
+      settlementAccountId: accounts[0]?.id ?? null,
+      settlementPaymentMethodId: methods[0]?.id ?? null
+    });
+  };
+
+  const submitDocument = async (event: FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      const payload: FinanceDocumentRequest = {
+        documentType: documentForm.documentType,
+        categoryId: Number(documentForm.categoryId),
+        contactId: documentForm.contactId || null,
+        eventId: null,
+        issueDate: documentForm.issueDate,
+        dueDate: documentForm.dueDate || null,
+        amount: Number(documentForm.amount),
+        description: documentForm.description || null
+      };
+      const response = editingDocumentId
+        ? await financeApi.updateDocument(editingDocumentId, payload)
+        : await financeApi.createDocument(payload);
+      const saved = (response.data as ApiResponse<FinanceDocument>).data;
+
+      if (documentForm.settleNow) {
+        await financeApi.createSettlement(saved.id, {
+          settlementDate: documentForm.settlementDate,
+          amount: Number(documentForm.amount),
+          accountId: Number(documentForm.settlementAccountId),
+          paymentMethodId: documentForm.settlementPaymentMethodId || null,
+          notes: documentForm.settlementNotes || null
+        });
+      }
+
+      resetDocumentForm();
+      await refreshFinancialState();
+      setSelectedDocumentId(saved.id);
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startEditDocument = (document: FinanceDocument) => {
+    setEditingDocumentId(document.id);
+    setActiveTab("documents");
+    setDocumentForm({
+      documentType: document.documentType,
+      categoryId: document.categoryId,
+      contactId: document.contactId,
+      eventId: null,
+      issueDate: document.issueDate,
+      dueDate: document.dueDate,
+      amount: Number(document.totalAmount),
+      description: document.description ?? "",
+      settleNow: false,
+      settlementDate: today(),
+      settlementAccountId: accounts[0]?.id ?? null,
+      settlementPaymentMethodId: methods[0]?.id ?? null,
+      settlementNotes: ""
+    });
+  };
+
+  const saveSettlement = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedDocument) return;
+    setLoading(true);
+    setError("");
+    try {
+      await financeApi.createSettlement(selectedDocument.id, {
+        settlementDate: settlementForm.settlementDate,
+        amount: Number(settlementForm.amount),
+        accountId: Number(settlementForm.accountId),
+        paymentMethodId: settlementForm.paymentMethodId || null,
+        notes: settlementForm.notes || null
+      });
+      setSettlementForm({
+        settlementDate: today(),
+        amount: 0,
+        accountId: accounts[0]?.id ?? 0,
+        paymentMethodId: methods[0]?.id ?? null,
+        notes: ""
+      });
+      await refreshFinancialState();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const voidDocument = async (document: FinanceDocument) => {
+    const reason = window.prompt(`${document.id} nolu belge icin iptal nedeni`);
+    if (!reason) return;
+    setError("");
+    try {
+      await financeApi.voidDocument(document.id, reason);
+      if (selectedDocumentId === document.id) {
+        setSelectedDocumentId(null);
+      }
+      await refreshFinancialState();
+    } catch (err) {
+      setError(resolveApiError(err));
+    }
+  };
+
+  const saveTransaction = async (event: FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await financeApi.createTransaction({
+        ...transactionForm,
+        amount: Number(transactionForm.amount),
+        eventId: transactionForm.eventId || null,
+        contactId: transactionForm.contactId || null,
+        revenueChannelId: transactionForm.transactionType === "INCOME" ? transactionForm.revenueChannelId || null : null,
+        description: transactionForm.description || null
+      });
+      setTransactionForm({
+        ...initialTransactionForm,
+        transactionType: transactionForm.transactionType,
+        transactionDate: today(),
+        accountId: accounts[0]?.id ?? null,
+        paymentMethodId: methods[0]?.id ?? null,
+        categoryId: categories.find((row) => row.categoryType === transactionForm.transactionType)?.id || 0,
+        revenueChannelId: transactionForm.transactionType === "INCOME" ? channels[0]?.id ?? null : null
+      });
+      await refreshFinancialState();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyDocumentFilters = async (event: FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await loadDocuments();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyTransactionFilters = async (event: FormEvent) => {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await loadTransactions();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const voidTransaction = async (row: FinancialTransaction) => {
+    const reason = window.prompt(`${row.description || row.categoryName || "Hareket"} icin iptal nedeni`);
+    if (!reason) return;
+    setError("");
+    try {
+      await financeApi.voidTransaction(row.id, reason);
+      await refreshFinancialState();
+    } catch (err) {
+      setError(resolveApiError(err));
+    }
+  };
+
+  return (
+    <div className="page-stack">
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">Finans Merkezi</div>
+          <h2 className="page-title">Belge ve hareket omurgasi</h2>
+          <p className="page-subtitle">Bekleyen borc ve alacaklari belge olarak yonetin, gerceklesen tahsilat ve odemeleri ayri defterde izleyin.</p>
+        </div>
+      </div>
+
+      {error && <p className="error-box">{error}</p>}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Metric title="Toplam hesap bakiyesi" value={formatMoney(totalBalance)} />
+        <Metric title="Acik alacak" value={formatMoney(Number(dashboardSummary?.openReceivables || 0))} tone="income" />
+        <Metric title="Acik borc" value={formatMoney(Number(dashboardSummary?.openPayables || 0))} tone="expense" />
+        <Metric title="Gerceklesen net" value={formatMoney(periodIncome - periodExpense)} />
+      </div>
+
+      <section className="section-card">
+        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">Finans akisi</h3>
+            <p className="text-sm text-slate-500">Belgeler once niyeti tutar, hareket defteri ise hesaba gercekten yansiyan para akisini gosterir.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+            <button type="button" className={activeTab === "documents" ? "btn-primary" : "btn-secondary"} onClick={() => setActiveTab("documents")}>Belgeler</button>
+            <button type="button" className={activeTab === "transactions" ? "btn-primary" : "btn-secondary"} onClick={() => setActiveTab("transactions")}>Hareket Defteri</button>
+          </div>
+        </div>
+
+        {activeTab === "documents" ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[420px_1fr]">
+            <section className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-lg font-black">{editingDocumentId ? "Belgeyi duzenle" : "Yeni belge olustur"}</h4>
+                  <p className="text-sm text-slate-500">Genel gelir ve giderleri once belge olarak kaydedin.</p>
+                </div>
+                {editingDocumentId ? <button className="btn-secondary" type="button" onClick={resetDocumentForm}>Iptal</button> : null}
+              </div>
+              <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+                <button type="button" className={documentForm.documentType === "INCOME" ? "btn-success" : "btn-secondary"} onClick={() => setDocumentForm((prev) => ({ ...prev, documentType: "INCOME", categoryId: companyCategories.find((row) => row.categoryType === "INCOME")?.id ?? 0 }))}>Gelir</button>
+                <button type="button" className={documentForm.documentType === "EXPENSE" ? "rounded-2xl bg-red-600 px-4 py-3 text-sm font-black text-white" : "btn-secondary"} onClick={() => setDocumentForm((prev) => ({ ...prev, documentType: "EXPENSE", categoryId: companyCategories.find((row) => row.categoryType === "EXPENSE")?.id ?? 0 }))}>Gider</button>
+              </div>
+              <form onSubmit={submitDocument} className="space-y-3">
+                <Field label="Belge tarihi"><input className="input-field" type="date" value={documentForm.issueDate} onChange={(e) => setDocumentForm({ ...documentForm, issueDate: e.target.value })} required /></Field>
+                <Field label="Vade tarihi"><input className="input-field" type="date" value={documentForm.dueDate ?? ""} onChange={(e) => setDocumentForm({ ...documentForm, dueDate: e.target.value || null })} /></Field>
+                <Field label="Kategori"><select className="input-field" value={documentForm.categoryId} onChange={(e) => setDocumentForm({ ...documentForm, categoryId: Number(e.target.value) })}>{documentCategories.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                <Field label="Cari"><select className="input-field" value={documentForm.contactId ?? ""} onChange={(e) => setDocumentForm({ ...documentForm, contactId: Number(e.target.value) || null })}><option value="">Cari yok</option>{contacts.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                <Field label="Tutar"><input className="input-field" type="number" min="0.01" step="0.01" value={documentForm.amount} onChange={(e) => setDocumentForm({ ...documentForm, amount: Number(e.target.value) })} required /></Field>
+                <Field label="Aciklama"><input className="input-field" value={documentForm.description ?? ""} onChange={(e) => setDocumentForm({ ...documentForm, description: e.target.value })} /></Field>
+                <label className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold text-slate-700">
+                  <input type="checkbox" checked={documentForm.settleNow} onChange={(e) => setDocumentForm({ ...documentForm, settleNow: e.target.checked })} />
+                  Kayit aninda hemen {documentForm.documentType === "INCOME" ? "tahsil edildi" : "odendi"} olarak isle
+                </label>
+                {documentForm.settleNow ? (
+                  <div className="grid grid-cols-1 gap-3 rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4">
+                    <Field label="Tahsilat / odeme tarihi"><input className="input-field" type="date" value={documentForm.settlementDate} onChange={(e) => setDocumentForm({ ...documentForm, settlementDate: e.target.value })} required /></Field>
+                    <Field label="Hesap"><select className="input-field" value={documentForm.settlementAccountId ?? ""} onChange={(e) => setDocumentForm({ ...documentForm, settlementAccountId: Number(e.target.value) || null })}>{accounts.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                    <Field label="Odeme yontemi"><select className="input-field" value={documentForm.settlementPaymentMethodId ?? ""} onChange={(e) => setDocumentForm({ ...documentForm, settlementPaymentMethodId: Number(e.target.value) || null })}>{methods.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                    <Field label="Not"><input className="input-field" value={documentForm.settlementNotes} onChange={(e) => setDocumentForm({ ...documentForm, settlementNotes: e.target.value })} /></Field>
+                  </div>
+                ) : null}
+                <button className="btn-primary w-full" disabled={loading || !documentForm.categoryId}>
+                  {loading ? "Kaydediliyor..." : editingDocumentId ? "Belgeyi guncelle" : "Belgeyi kaydet"}
+                </button>
+              </form>
+            </section>
+
+            <section className="min-w-0 space-y-4">
+              <div className="rounded-3xl border border-stone-200 bg-white p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-lg font-black">Belge listesi</h4>
+                    <p className="text-sm text-slate-500">Acik, kismi kapanmis ve tamamlanmis belge akisini tek yerden takip edin.</p>
+                  </div>
+                  <button className="btn-secondary" onClick={() => void loadDocuments()} disabled={loading}>Yenile</button>
+                </div>
+                <form onSubmit={applyDocumentFilters} className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                  <Field label="Baslangic"><input className="input-field" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Field>
+                  <Field label="Bitis"><input className="input-field" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></Field>
+                  <FilterSelect label="Tip" value={documentFilters.documentType ?? ""} onChange={(value) => setDocumentFilters({ ...documentFilters, documentType: value ? value as FinanceDocument["documentType"] : undefined })} options={[{ value: "INCOME", label: "Gelir" }, { value: "EXPENSE", label: "Gider" }]} />
+                  <FilterSelect label="Durum" value={documentFilters.status ?? ""} onChange={(value) => setDocumentFilters({ ...documentFilters, status: value ? value as FinanceDocument["status"] : undefined })} options={[{ value: "OPEN", label: "Acik" }, { value: "PARTIALLY_SETTLED", label: "Kismi kapandi" }, { value: "SETTLED", label: "Kapandi" }, { value: "VOIDED", label: "Iptal" }]} />
+                  <FilterSelect label="Kategori" value={documentFilters.categoryId ?? ""} onChange={(value) => setDocumentFilters({ ...documentFilters, categoryId: value ? Number(value) : undefined })} options={companyCategories.map((row) => ({ value: row.id, label: row.name }))} />
+                  <FilterSelect label="Cari" value={documentFilters.contactId ?? ""} onChange={(value) => setDocumentFilters({ ...documentFilters, contactId: value ? Number(value) : undefined })} options={contacts.map((row) => ({ value: row.id, label: row.name }))} />
+                  <button className="btn-secondary md:col-span-2 xl:col-span-4" disabled={loading}>Filtreleri uygula</button>
+                </form>
+
+                {documents.length === 0 ? (
+                  <div className="empty-state">Bu filtrelere uygun belge yok.</div>
+                ) : (
+                  <div className="space-y-3">
+                    {documents.map((document) => (
+                      <article key={document.id} className={`rounded-3xl border p-4 transition ${selectedDocumentId === document.id ? "border-amber-300 bg-amber-50/60" : "border-stone-200 bg-white"}`}>
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                          <button type="button" className="min-w-0 text-left" onClick={() => setSelectedDocumentId(document.id)}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={document.documentType === "INCOME" ? "status-pill bg-emerald-100 text-emerald-800" : "status-pill bg-red-100 text-red-800"}>
+                                {document.documentType === "INCOME" ? "Gelir" : "Gider"}
+                              </span>
+                              <span className={documentStatusClass(document.status)}>{documentStatusLabel(document.status)}</span>
+                            </div>
+                            <div className="mt-2 text-lg font-black text-slate-950">{categoryMap.get(document.categoryId) || `Kategori #${document.categoryId}`}</div>
+                            <div className="mt-1 text-sm text-slate-500">{document.issueDate}{document.dueDate ? ` / Vade ${document.dueDate}` : ""}{document.contactId ? ` / ${contactMap.get(document.contactId) || `Cari #${document.contactId}`}` : ""}</div>
+                            <div className="mt-2 text-sm text-slate-600">{document.description || "Aciklama yok"}</div>
+                          </button>
+                          <div className="shrink-0 space-y-2 text-right">
+                            <div className="text-sm text-slate-500">Toplam: <span className="font-black text-slate-950">{formatMoney(document.totalAmount)}</span></div>
+                            <div className="text-sm text-slate-500">Kapandi: <span className="font-black text-emerald-700">{formatMoney(document.settledAmount)}</span></div>
+                            <div className="text-sm text-slate-500">Kalan: <span className="font-black text-red-700">{formatMoney(document.remainingAmount)}</span></div>
+                            <div className="flex flex-wrap justify-end gap-2 pt-1">
+                              {document.status !== "VOIDED" && document.status !== "SETTLED" ? <button className="btn-secondary !px-3 !py-2" type="button" onClick={() => setSelectedDocumentId(document.id)}>{document.documentType === "INCOME" ? "Tahsil et" : "Ode"}</button> : null}
+                              {document.status !== "VOIDED" ? <button className="btn-secondary !px-3 !py-2" type="button" onClick={() => startEditDocument(document)}>Duzenle</button> : null}
+                              {document.status !== "VOIDED" ? <button className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-700" type="button" onClick={() => voidDocument(document)}>Iptal</button> : null}
+                            </div>
+                          </div>
+                        </div>
+                        {selectedDocumentId === document.id && document.settlements.length > 0 ? (
+                          <div className="mt-4 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+                            <div className="mb-3 text-sm font-black text-slate-700">Belge hareket gecmisi</div>
+                            <div className="space-y-2">
+                              {document.settlements.map((settlement) => (
+                                <div key={settlement.id} className="flex flex-col gap-1 rounded-2xl bg-white px-3 py-2 text-sm text-slate-600 md:flex-row md:items-center md:justify-between">
+                                  <div>{settlement.settlementDate} / {formatMoney(settlement.amount)}</div>
+                                  <div>{settlement.financialTransactionStatus === "ACTIVE" ? "Hesaba islendi" : "Iptal edilmis hareket"}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ) : null}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {selectedDocument && selectedDocument.status !== "VOIDED" && selectedDocument.remainingAmount > 0 ? (
+                <section className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-5">
+                  <div className="mb-4">
+                    <h4 className="text-lg font-black">{selectedDocument.documentType === "INCOME" ? "Tahsilat gir" : "Odeme gir"}</h4>
+                    <p className="text-sm text-slate-600">Belge #{selectedDocument.id} icin kalan {formatMoney(selectedDocument.remainingAmount)} tutari kapatin.</p>
+                  </div>
+                  <form onSubmit={saveSettlement} className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <Field label="Tarih"><input className="input-field" type="date" value={settlementForm.settlementDate} onChange={(e) => setSettlementForm({ ...settlementForm, settlementDate: e.target.value })} required /></Field>
+                    <Field label="Tutar"><input className="input-field" type="number" min="0.01" max={selectedDocument.remainingAmount} step="0.01" value={settlementForm.amount} onChange={(e) => setSettlementForm({ ...settlementForm, amount: Number(e.target.value) })} required /></Field>
+                    <Field label="Hesap"><select className="input-field" value={settlementForm.accountId || ""} onChange={(e) => setSettlementForm({ ...settlementForm, accountId: Number(e.target.value) })}>{accounts.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                    <Field label="Odeme yontemi"><select className="input-field" value={settlementForm.paymentMethodId ?? ""} onChange={(e) => setSettlementForm({ ...settlementForm, paymentMethodId: Number(e.target.value) || null })}>{methods.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                    <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={settlementForm.notes ?? ""} onChange={(e) => setSettlementForm({ ...settlementForm, notes: e.target.value })} /></label>
+                    <button className="btn-success md:col-span-2 xl:col-span-4" disabled={loading || settlementForm.amount <= 0 || settlementForm.amount > selectedDocument.remainingAmount}>{selectedDocument.documentType === "INCOME" ? "Tahsilati kaydet" : "Odemeyi kaydet"}</button>
+                  </form>
+                </section>
+              ) : null}
+            </section>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[420px_1fr]">
+            <section className="rounded-3xl border border-stone-200 bg-white p-5">
+              <h4 className="text-lg font-black">Manuel hareket ekle</h4>
+              <p className="mb-4 text-sm text-slate-500">Anlik duzeltme veya belge disi gercek para hareketlerini bu alandan kaydedin.</p>
+              <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl bg-stone-100 p-1">
+                <button type="button" className={transactionForm.transactionType === "INCOME" ? "btn-success" : "btn-secondary"} onClick={() => setTransactionForm((prev) => ({ ...prev, transactionType: "INCOME", categoryId: categories.find((row) => row.categoryType === "INCOME")?.id || 0 }))}>Gelir</button>
+                <button type="button" className={transactionForm.transactionType === "EXPENSE" ? "rounded-2xl bg-red-600 px-4 py-3 text-sm font-black text-white" : "btn-secondary"} onClick={() => setTransactionForm((prev) => ({ ...prev, transactionType: "EXPENSE", categoryId: categories.find((row) => row.categoryType === "EXPENSE")?.id || 0 }))}>Gider</button>
+              </div>
+              <form onSubmit={saveTransaction} className="space-y-3">
+                <Field label="Tarih"><input className="input-field" type="date" value={transactionForm.transactionDate} onChange={(e) => setTransactionForm({ ...transactionForm, transactionDate: e.target.value })} required /></Field>
+                <Field label="Tutar"><input className="input-field" type="number" min="0.01" step="0.01" value={transactionForm.amount} onChange={(e) => setTransactionForm({ ...transactionForm, amount: Number(e.target.value) })} required /></Field>
+                <Field label="Kategori"><select className="input-field" value={transactionForm.categoryId} onChange={(e) => setTransactionForm({ ...transactionForm, categoryId: Number(e.target.value) })}>{transactionCategories.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                <Field label="Hesap"><select className="input-field" value={transactionForm.accountId ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, accountId: Number(e.target.value) || null })}>{accounts.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                <Field label="Odeme yontemi"><select className="input-field" value={transactionForm.paymentMethodId ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, paymentMethodId: Number(e.target.value) || null })}>{methods.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                {transactionForm.transactionType === "INCOME" ? <Field label="Gelir kanali"><select className="input-field" value={transactionForm.revenueChannelId ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, revenueChannelId: Number(e.target.value) || null })}><option value="">Yok</option>{channels.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field> : null}
+                <Field label="Etkinlik"><select className="input-field" value={transactionForm.eventId ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, eventId: Number(e.target.value) || null })}><option value="">Genel isletme</option>{events.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></Field>
+                <Field label="Cari"><select className="input-field" value={transactionForm.contactId ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, contactId: Number(e.target.value) || null })}><option value="">Cari yok</option>{contacts.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></Field>
+                <Field label="Aciklama"><input className="input-field" value={transactionForm.description ?? ""} onChange={(e) => setTransactionForm({ ...transactionForm, description: e.target.value })} /></Field>
+                <button className="btn-primary w-full" disabled={loading || !transactionForm.categoryId}>{loading ? "Kaydediliyor..." : "Hareketi kaydet"}</button>
+              </form>
+            </section>
+
+            <section className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="mb-4">
+                <h4 className="text-lg font-black">Gercek para hareketleri</h4>
+                <p className="text-sm text-slate-500">Hesaba gercekten yansiyan manuel ve sistem kaynakli tum kayitlar.</p>
+              </div>
+              <form onSubmit={applyTransactionFilters} className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <Field label="Baslangic"><input className="input-field" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Field>
+                <Field label="Bitis"><input className="input-field" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></Field>
+                <FilterSelect label="Tip" value={transactionFilters.transactionType ?? ""} onChange={(value) => setTransactionFilters({ ...transactionFilters, transactionType: value ? value as FinancialTransactionType : undefined })} options={[{ value: "INCOME", label: "Gelir" }, { value: "EXPENSE", label: "Gider" }]} />
+                <FilterSelect label="Durum" value={transactionFilters.status ?? "ACTIVE"} onChange={(value) => setTransactionFilters({ ...transactionFilters, status: value as FinancialTransactionStatus })} options={[{ value: "ACTIVE", label: "Aktif" }, { value: "VOIDED", label: "Iptal" }]} includeAll={false} />
+                <FilterSelect label="Hesap" value={transactionFilters.accountId ?? ""} onChange={(value) => setTransactionFilters({ ...transactionFilters, accountId: value ? Number(value) : undefined })} options={accounts.map((row) => ({ value: row.id, label: row.name }))} />
+                <FilterSelect label="Kategori" value={transactionFilters.categoryId ?? ""} onChange={(value) => setTransactionFilters({ ...transactionFilters, categoryId: value ? Number(value) : undefined })} options={categories.map((row) => ({ value: row.id, label: row.name }))} />
+                <FilterSelect label="Etkinlik" value={transactionFilters.eventId ?? ""} onChange={(value) => setTransactionFilters({ ...transactionFilters, eventId: value ? Number(value) : undefined })} options={events.map((row) => ({ value: row.id, label: row.title }))} />
+                <FilterSelect label="Kaynak" value={transactionFilters.operationSource ?? ""} onChange={(value) => setTransactionFilters({ ...transactionFilters, operationSource: value ? value as OperationSource : undefined })} options={sourceOptions} />
+                <button className="btn-secondary md:col-span-2 xl:col-span-4" disabled={loading}>Filtreleri uygula</button>
+              </form>
+
+              {transactions.length === 0 ? <div className="empty-state">Bu filtrelere uygun finans hareketi yok.</div> : <div className="data-table-wrap"><table className="data-table"><thead><tr><th>Tarih</th><th>Hareket</th><th>Baglanti</th><th>Hesap</th><th>Tutar</th><th>Islem</th></tr></thead><tbody>{transactions.map((row) => <tr key={row.id} className={row.status === "VOIDED" ? "opacity-55" : ""}><td>{row.transactionDate}</td><td><div className="flex items-center gap-2"><span className={row.transactionType === "INCOME" ? "status-pill bg-emerald-100 text-emerald-800" : "status-pill bg-red-100 text-red-800"}>{row.transactionType === "INCOME" ? "Gelir" : "Gider"}</span><span className="text-xs text-slate-500">{sourceLabel(row.operationSource)}</span></div><div className="mt-1 font-bold text-slate-950">{row.categoryName || "-"}</div><div className="text-xs text-slate-500">{row.description || "-"}</div></td><td><div>{row.eventId ? eventMap.get(row.eventId) || `Etkinlik #${row.eventId}` : "Genel isletme"}</div><div className="text-xs text-slate-500">{row.contactId ? contactMap.get(row.contactId) || `Cari #${row.contactId}` : "Cari yok"}</div></td><td><div>{row.accountName || "-"}</div><div className="text-xs text-slate-500">{row.paymentMethodName || "-"}</div></td><td className={row.transactionType === "INCOME" ? "font-black text-emerald-700" : "font-black text-red-700"}>{row.transactionType === "INCOME" ? "+" : "-"}{formatMoney(row.amount)}</td><td>{row.status === "ACTIVE" ? <button className="btn-secondary !px-3 !py-2" onClick={() => voidTransaction(row)}>Iptal</button> : <span className={pillClass("CANCELLED")}>Iptal</span>}</td></tr>)}</tbody></table></div>}
+            </section>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+const sourceOptions: Array<{ value: OperationSource; label: string }> = [
+  { value: "MANUAL", label: "Manuel" },
+  { value: "FINANCE_DOCUMENT_SETTLEMENT", label: "Belge tahsilat / odeme" },
+  { value: "RESERVATION_PAYMENT", label: "Rezervasyon odemesi" },
+  { value: "EVENT_REVENUE", label: "Etkinlik geliri" },
+  { value: "COMPANY_EXPENSE", label: "Isletme gideri" },
+  { value: "EVENT_CLOSING_COST", label: "Etkinlik kapanis gideri" },
+  { value: "STAFF_PAYOUT", label: "Personel odemesi" },
+  { value: "INVENTORY_USAGE", label: "Stok tuketimi" },
+  { value: "INVENTORY_WASTE", label: "Stok firesi" },
+  { value: "CONTACT_COLLECTION", label: "Cari tahsilat" },
+  { value: "CONTACT_PAYMENT", label: "Cari odeme" },
+  { value: "SYSTEM_ADJUSTMENT", label: "Sistem duzeltmesi" }
+];
+
+function FilterSelect({ label, value, onChange, options, includeAll = true }: { label: string; value: string | number; onChange: (value: string) => void; options: Array<{ value: string | number; label: string }>; includeAll?: boolean }) {
+  return <Field label={label}><select className="input-field" value={value} onChange={(e) => onChange(e.target.value)}>{includeAll && <option value="">Hepsi</option>}{options.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}</select></Field>;
+}
+
+function Metric({ title, value, tone }: { title: string; value: string; tone?: "income" | "expense" }) {
+  return <div className="metric-card"><div className="metric-label">{title}</div><div className={tone === "income" ? "metric-value text-emerald-700" : tone === "expense" ? "metric-value text-red-700" : "metric-value"}>{value}</div></div>;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="block"><span className="field-label">{label}</span>{children}</label>;
+}
+
+function sourceLabel(source: OperationSource) {
+  return sourceOptions.find((row) => row.value === source)?.label ?? source;
+}
+
+function documentStatusLabel(status: FinanceDocument["status"]) {
+  if (status === "OPEN") return "Acik";
+  if (status === "PARTIALLY_SETTLED") return "Kismi kapandi";
+  if (status === "SETTLED") return "Kapandi";
+  return "Iptal";
+}
+
+function documentStatusClass(status: FinanceDocument["status"]) {
+  if (status === "OPEN") return "status-pill bg-amber-100 text-amber-800";
+  if (status === "PARTIALLY_SETTLED") return "status-pill bg-sky-100 text-sky-800";
+  if (status === "SETTLED") return "status-pill bg-emerald-100 text-emerald-800";
+  return "status-pill bg-slate-200 text-slate-700";
+}

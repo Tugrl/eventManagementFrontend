@@ -5,6 +5,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DailyCashPage } from "./pages/DailyCashPage";
 import { EventsPage } from "./pages/EventsPage";
 import { EventDetailPage } from "./pages/EventDetailPage";
+import { EventSetupPage } from "./pages/EventSetupPage";
 import { ReservationsPage } from "./pages/ReservationsPage";
 import { CostsPage } from "./pages/CostsPage";
 import { ConsumptionPlanPage } from "./pages/ConsumptionPlanPage";
@@ -14,6 +15,7 @@ import { CostCategoriesPage } from "./pages/CostCategoriesPage";
 import { UsersPage } from "./pages/UsersPage";
 import { FinanceSettingsPage } from "./pages/FinanceSettingsPage";
 import { FinanceReportsPage } from "./pages/FinanceReportsPage";
+import { FinanceTransactionsPage } from "./pages/FinanceTransactionsPage";
 import { CompanyExpensesPage } from "./pages/CompanyExpensesPage";
 import { OperationsReportPage } from "./pages/OperationsReportPage";
 import { ContactsPage } from "./pages/ContactsPage";
@@ -69,23 +71,30 @@ export default function App() {
       <Route element={<PrivateRoute><MainLayout /></PrivateRoute>}>
         <Route path="/" element={<DailyCashPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/operations" element={<DailyCashPage />} />
         <Route path="/daily-cash" element={<DailyCashPage />} />
         <Route path="/events" element={<EventsPage />} />
+        <Route path="/reservations" element={<DepositTrackingPage />} />
         <Route path="/deposit-tracking" element={<DepositTrackingPage />} />
         <Route path="/events/:eventId" element={<EventDetailPage />} />
+        <Route path="/events/:eventId/setup" element={<EventSetupPage />} />
         <Route path="/events/:eventId/reservations" element={<ReservationsPage />} />
         <Route path="/events/:eventId/costs" element={<CostsPage />} />
         <Route path="/events/:eventId/consumption" element={<ConsumptionPlanPage />} />
         <Route path="/events/:eventId/pricing" element={<PricingPage />} />
         <Route path="/events/:eventId/closing-report" element={<ClosingReportPage />} />
         <Route path="/cost-categories" element={<CostCategoriesPage />} />
+        <Route path="/settings" element={<FinanceSettingsPage />} />
         <Route path="/finance-settings" element={<FinanceSettingsPage />} />
         <Route path="/company-expenses" element={<CompanyExpensesPage />} />
+        <Route path="/finance" element={<FinanceTransactionsPage />} />
+        <Route path="/reports" element={<FinanceReportsPage />} />
         <Route path="/finance-reports" element={<FinanceReportsPage />} />
         <Route path="/operations-report" element={<OperationsReportPage />} />
         <Route path="/contacts" element={<ContactsPage />} />
         <Route path="/staff" element={<StaffPage />} />
-        <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/staff/inventory" element={<InventoryPage />} />
+        <Route path="/inventory" element={<Navigate to="/staff/inventory" replace />} />
         <Route path="/users" element={<UsersPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

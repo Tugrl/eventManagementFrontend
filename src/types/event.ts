@@ -22,6 +22,8 @@ export type EventItem = {
   targetRevenueAmount?: number | null;
   targetProfitAmount?: number | null;
   status: "PLANNING" | "ON_SALE" | "COMPLETED" | "CANCELLED";
+  teamConfigured: boolean;
+  teamAssignedCount: number;
   suggestedTicketPrice?: number | null;
   finalTicketPrice?: number | null;
   depositRequired: boolean;
@@ -29,6 +31,7 @@ export type EventItem = {
   costFinalized: boolean;
   consumptionFinalized: boolean;
   pricingFinalized: boolean;
+  setupCompletionRate: number;
   reservationReady: boolean;
   createdAt: string;
 };
@@ -79,9 +82,14 @@ export type EventSummary = {
   expectedGuestCount: number;
   finalTicketPrice?: number | null;
   suggestedTicketPrice?: number | null;
+  teamConfigured: boolean;
+  teamAssignedCount: number;
+  fixedTeamCount: number;
+  extraTeamCount: number;
   costFinalized: boolean;
   consumptionFinalized: boolean;
   pricingFinalized: boolean;
+  setupCompletionRate: number;
   reservationReady: boolean;
   totalReservationCount: number;
   activeReservationCount: number;

@@ -1,9 +1,19 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { contactApi } from "../api/contactApi";
+import { costApi } from "../api/costApi";
+import { financeApi } from "../api/financeApi";
+import { inventoryApi } from "../api/inventoryApi";
 import { reportApi } from "../api/reportApi";
+import { staffApi } from "../api/staffApi";
 import type { ApiResponse } from "../types/api";
 import { resolveApiError } from "../types/api";
-import { formatMoney } from "../utils";
+import type { Contact } from "../types/contact";
+import type { CostCategory, EventCostRealization, EventCostRealizationCreateRequest } from "../types/cost";
+import type { FinancialAccount, FinancialCategory, PaymentMethod } from "../types/finance";
+import type { EventInventoryReconciliation, InventoryItem, InventoryUnit } from "../types/inventory";
+import type { ServicePayout, ServicePayoutItem } from "../types/staff";
+import { formatMoney, pillClass } from "../utils";
 
 type ClosingReport = {
   id: number;
@@ -23,22 +33,84 @@ type ClosingReport = {
   updatedAt?: string;
 };
 
+const today = () => new Date().toISOString().slice(0, 10);
+
 export function ClosingReportPage() {
   const { eventId } = useParams();
   const id = Number(eventId);
   const [report, setReport] = useState<ClosingReport | null>(null);
+  const [costs, setCosts] = useState<EventCostRealization[]>([]);
+  const [inventoryRows, setInventoryRows] = useState<EventInventoryReconciliation[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [newInventoryItemId, setNewInventoryItemId] = useState(0);
+  const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
+  const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<FinancialCategory[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [servicePayout, setServicePayout] = useState<ServicePayout | null>(null);
   const [notes, setNotes] = useState("");
+  const [newCost, setNewCost] = useState<EventCostRealizationCreateRequest>({ costCategoryId: 0, name: "", actualUnitCost: 0, actualQuantity: 1, notes: "" });
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
+    const [costRes, inventoryRes, itemRes, categoryRes, accountRes, paymentRes, financeCategoryRes, contactRes, servicePayoutRes] = await Promise.all([
+      costApi.closingCosts(id),
+      inventoryApi.closingInventory(id),
+      inventoryApi.items(),
+      costApi.categories(),
+      financeApi.accounts(),
+      financeApi.paymentMethods(),
+      financeApi.categories("EXPENSE"),
+      contactApi.list(),
+      staffApi.closingPayout(id)
+    ]);
+    const accountRows = (accountRes.data as ApiResponse<FinancialAccount[]>).data;
+    const paymentRows = (paymentRes.data as ApiResponse<PaymentMethod[]>).data;
+    const financeCategoryRows = (financeCategoryRes.data as ApiResponse<FinancialCategory[]>).data;
+    const costRows = (costRes.data as ApiResponse<EventCostRealization[]>).data.map((row) => ({
+      ...row,
+      accountId: row.accountId ?? accountRows[0]?.id ?? null,
+      paymentMethodId: row.paymentMethodId ?? paymentRows[0]?.id ?? null,
+      financialCategoryId: row.financialCategoryId ?? financeCategoryRows[0]?.id ?? null,
+      transactionDate: row.transactionDate ?? today()
+    }));
+    const categoryRows = (categoryRes.data as ApiResponse<CostCategory[]>).data;
+    const itemRows = (itemRes.data as ApiResponse<InventoryItem[]>).data;
+    const inventoryData = (inventoryRes.data as ApiResponse<EventInventoryReconciliation[]>).data;
+    const payoutData = (servicePayoutRes.data as ApiResponse<ServicePayout>).data;
+    setCosts(costRows);
+    setInventoryRows(inventoryData);
+    setInventoryItems(itemRows);
+    setServicePayout({
+      ...payoutData,
+      accountId: payoutData.accountId ?? accountRows[0]?.id ?? null,
+      paymentMethodId: payoutData.paymentMethodId ?? paymentRows[0]?.id ?? null,
+      categoryId: payoutData.categoryId ?? financeCategoryRows[0]?.id ?? null,
+      paymentDate: payoutData.paymentDate ?? today()
+    });
+    setNewInventoryItemId((current) => {
+      const available = itemRows.filter((item) => !inventoryData.some((row) => row.inventoryItemId === item.id));
+      return available.some((item) => item.id === current) ? current : available[0]?.id || 0;
+    });
+    setCostCategories(categoryRows);
+    setAccounts(accountRows);
+    setPaymentMethods(paymentRows);
+    setExpenseCategories(financeCategoryRows);
+    setContacts((contactRes.data as ApiResponse<Contact[]>).data);
+    setNewCost((prev) => ({ ...prev, costCategoryId: prev.costCategoryId || categoryRows[0]?.id || 0 }));
+    await loadReport();
+  };
+
+  const loadReport = async () => {
     try {
-      const res = await reportApi.closingReport(id);
-      const data = (res.data as ApiResponse<ClosingReport>).data;
+      const response = await reportApi.closingReport(id);
+      const data = (response.data as ApiResponse<ClosingReport>).data;
       setReport(data);
       setNotes(data.notes || "");
     } catch {
       setReport(null);
-      setNotes("");
     }
   };
 
@@ -46,18 +118,206 @@ export function ClosingReportPage() {
     load().catch((err) => setError(resolveApiError(err)));
   }, [id]);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const estimatedTotal = useMemo(() => costs.reduce((sum, row) => sum + Number(row.estimatedTotalCost || 0), 0), [costs]);
+  const actualTotal = useMemo(() => costs.filter((row) => row.verificationStatus !== "NOT_INCURRED").reduce((sum, row) => sum + Number(row.actualTotalCost || 0), 0), [costs]);
+  const actualTotalWithService = actualTotal + (servicePayout?.closingStatus === "FINALIZED" ? Number(servicePayout.totalServiceAmount || 0) : 0);
+  const pendingCount = costs.filter((row) => row.verificationStatus === "PENDING").length;
+  const allFinalized = costs.length > 0 && costs.every((row) => row.finalized);
+  const inventoryPendingCount = inventoryRows.filter((row) => row.status === "PENDING").length;
+  const inventoryFinalized = inventoryRows.length === 0 || inventoryRows.every((row) => row.finalized);
+  const servicePayoutClosed = servicePayout?.closingStatus === "FINALIZED" || servicePayout?.closingStatus === "SKIPPED";
+  const servicePayoutPreview = useMemo(() => distributeServicePayout(servicePayout), [servicePayout]);
+
+  const updateInventoryLocal = (rowId: number, patch: Partial<EventInventoryReconciliation>) => {
+    setInventoryRows((rows) => rows.map((row) => row.id === rowId ? { ...row, ...patch } : row));
+  };
+
+  const saveInventoryRow = async (row: EventInventoryReconciliation) => {
+    setLoading(true);
     setError("");
     try {
-      if (report) {
-        await reportApi.updateClosingReport(id, { notes });
-      } else {
-        await reportApi.createClosingReport(id, { notes });
-      }
+      await inventoryApi.updateClosingInventoryItem(id, row.id, {
+        inputUnit: row.inputUnit,
+        actualConsumption: Number(row.actualConsumptionInput || 0),
+        manualWaste: Number(row.manualWasteInput || 0),
+        actualGuestCount: Number(row.actualGuestCount || 1),
+        usageDate: row.usageDate,
+        status: row.status,
+        notes: row.notes || null
+      });
       await load();
     } catch (err) {
       setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const addInventoryRow = async () => {
+    if (!newInventoryItemId) return;
+    setLoading(true);
+    setError("");
+    try {
+      await inventoryApi.createClosingInventoryItem(id, newInventoryItemId);
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const finalizeInventory = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await inventoryApi.finalizeClosingInventory(id);
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateLocal = (costId: number, patch: Partial<EventCostRealization>) => {
+    setCosts((rows) => rows.map((row) => {
+      if (row.id !== costId) return row;
+      const next = { ...row, ...patch };
+      return { ...next, actualTotalCost: next.verificationStatus === "NOT_INCURRED" ? 0 : Number(next.actualUnitCost || 0) * Number(next.actualQuantity || 0) };
+    }));
+  };
+
+  const saveCost = async (row: EventCostRealization) => {
+    setLoading(true);
+    setError("");
+    try {
+      await costApi.updateClosingCost(id, row.id, {
+        verificationStatus: row.verificationStatus,
+        paymentStatus: row.paymentStatus,
+        actualUnitCost: Number(row.actualUnitCost || 0),
+        actualQuantity: Number(row.actualQuantity || 0),
+        accountId: row.paymentStatus === "PAID" ? row.accountId : null,
+        paymentMethodId: row.paymentStatus === "PAID" ? row.paymentMethodId : null,
+        financialCategoryId: row.paymentStatus === "PAID" ? row.financialCategoryId : null,
+        contactId: row.contactId || null,
+        transactionDate: row.transactionDate || today(),
+        notes: row.notes || null
+      });
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const createUnexpectedCost = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      await costApi.createClosingCost(id, { ...newCost, actualUnitCost: Number(newCost.actualUnitCost), actualQuantity: Number(newCost.actualQuantity), notes: newCost.notes || null });
+      setNewCost({ costCategoryId: costCategories[0]?.id || 0, name: "", actualUnitCost: 0, actualQuantity: 1, notes: "" });
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const finalizeCosts = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await costApi.finalizeClosingCosts(id);
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveServicePayout = async () => {
+    if (!servicePayout) return;
+    setLoading(true);
+    setError("");
+    try {
+      await staffApi.saveClosingPayout(id, {
+        totalServiceAmount: Number(servicePayout.totalServiceAmount || 0),
+        payoutDate: servicePayout.payoutDate || today(),
+        paymentStatus: servicePayout.paymentStatus,
+        accountId: servicePayout.paymentStatus === "PAID" ? servicePayout.accountId : null,
+        paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
+        categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
+        paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
+        notes: servicePayout.notes || null
+      });
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const finalizeServicePayout = async () => {
+    if (!servicePayout) return;
+    setLoading(true);
+    setError("");
+    try {
+      await staffApi.saveClosingPayout(id, {
+        totalServiceAmount: Number(servicePayout.totalServiceAmount || 0),
+        payoutDate: servicePayout.payoutDate || today(),
+        paymentStatus: servicePayout.paymentStatus,
+        accountId: servicePayout.paymentStatus === "PAID" ? servicePayout.accountId : null,
+        paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
+        categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
+        paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
+        notes: servicePayout.notes || null
+      });
+      await staffApi.finalizeClosingPayout(id);
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const payServicePayout = async () => {
+    if (!servicePayout?.accountId || !servicePayout.categoryId || !servicePayout.paymentDate) return;
+    setLoading(true);
+    setError("");
+    try {
+      await staffApi.payClosingPayout(id, {
+        accountId: servicePayout.accountId,
+        paymentMethodId: servicePayout.paymentMethodId,
+        categoryId: servicePayout.categoryId,
+        paymentDate: servicePayout.paymentDate
+      });
+      await load();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitReport = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    try {
+      if (report) await reportApi.updateClosingReport(id, { notes });
+      else await reportApi.createClosingReport(id, { notes });
+      await loadReport();
+    } catch (err) {
+      setError(resolveApiError(err));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -65,95 +325,263 @@ export function ClosingReportPage() {
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">Kapanış Raporu</div>
-          <h2 className="page-title">Otomatik etkinlik raporu</h2>
-          <p className="page-subtitle">
-            Rapor; rezervasyonlar, alınan ödemeler, nihai bilet fiyatı ve maliyet kalemleri üzerinden otomatik üretilir.
-          </p>
+          <div className="eyebrow">Etkinlik Kapanisi</div>
+          <h2 className="page-title">Giderleri dogrula ve etkinligi kapat</h2>
+          <p className="page-subtitle">Tahmini maliyetleri koruyun, gerceklesen miktarlari teyit edin ve odenen giderleri finansa aktararak nihai kari hesaplayin.</p>
         </div>
-        <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayına dön</Link>
+        <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayina don</Link>
       </div>
 
       {error && <p className="error-box">{error}</p>}
 
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <Metric title="Tahmini maliyet" value={formatMoney(estimatedTotal)} />
+        <Metric title="Gerceklesen maliyet" value={formatMoney(actualTotalWithService)} />
+        <Metric title="Maliyet farki" value={formatMoney(actualTotalWithService - estimatedTotal)} />
+        <Metric title="Bekleyen kalem" value={pendingCount} />
+      </div>
+
       <section className="section-card">
-        <form onSubmit={submit} className="space-y-4">
-          <label className="block">
-            <span className="field-label">Rapor notu</span>
-            <textarea
-              className="input-field min-h-28"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Etkinlik sonrası değerlendirme, gözlemler veya aksiyon notları"
-            />
-          </label>
-          <button className="btn-primary">
-            {report ? "Raporu yeniden üret" : "Rapor üret"}
-          </button>
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">1. Stok ve fire dogrulamasi</h3>
+            <p className="text-sm text-slate-500">Gercek tuketimi girin. Siseli urunler tam siseye yuvarlanir ve kalan miktar otomatik fire olur.</p>
+          </div>
+          <span className={pillClass(inventoryFinalized ? "PAID" : "PENDING")}>{inventoryFinalized ? "Stok kilitlendi" : `${inventoryPendingCount} urun bekliyor`}</span>
+        </div>
+
+        {inventoryRows.length === 0 ? <div className="empty-state">Bu etkinlik icin stoklu tuketim plani yok.</div> : <div className="space-y-4">
+          {inventoryRows.map((row) => {
+            const item = inventoryItems.find((candidate) => candidate.id === row.inventoryItemId);
+            const preview = closingInventoryPreview(row, item);
+            return <div key={row.id} className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div><div className="font-black text-slate-950">{row.itemName}</div><div className="text-sm text-slate-500">Planlanan: {row.plannedQuantity} {unitLabel(row.stockUnit)} / Daha once dusulen: {row.previouslyProcessedQuantity} {unitLabel(row.stockUnit)}</div></div>
+                <span className={pillClass(row.finalized ? "PAID" : row.status === "VERIFIED" ? "ACTIVE" : "PENDING")}>{row.finalized ? "Kilitli" : row.status === "VERIFIED" ? "Dogrulandi" : "Bekliyor"}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <Field label="Giris birimi"><select className="input-field" value={row.inputUnit} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { inputUnit: e.target.value as InventoryUnit })}>{compatibleClosingUnits(row.stockUnit).map((unit) => <option key={unit} value={unit}>{unitLabel(unit)}</option>)}</select></Field>
+                <Field label="Gercek tuketim"><input className="input-field" type="number" min="0" step={row.inputUnit === "BOTTLE" ? "1" : "0.0001"} value={row.actualConsumptionInput} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualConsumptionInput: Number(e.target.value) })} /></Field>
+                <Field label="Manuel fire"><input className="input-field" type="number" min="0" step={row.inputUnit === "BOTTLE" ? "1" : "0.0001"} value={row.manualWasteInput} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { manualWasteInput: Number(e.target.value) })} /></Field>
+                <Field label="Kisi sayisi"><input className="input-field" type="number" min="1" value={row.actualGuestCount} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualGuestCount: Number(e.target.value) })} /></Field>
+                <Field label="Kullanim tarihi"><input className="input-field" type="date" value={row.usageDate} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { usageDate: e.target.value })} /></Field>
+                <Field label="Durum"><select className="input-field" value={row.status} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { status: e.target.value as EventInventoryReconciliation["status"] })}><option value="PENDING">Bekliyor</option><option value="VERIFIED">Dogrulandi</option></select></Field>
+                <Field label="Stoktan dusecek"><div className="input-field font-black">{preview.deducted.toFixed(4)} {unitLabel(row.stockUnit)}</div></Field>
+                <Field label="Otomatik fire"><div className="input-field font-black">{preview.autoWasteMl.toFixed(2)} ml</div></Field>
+                <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={row.notes ?? ""} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { notes: e.target.value })} /></label>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3"><MiniValue label="Stok maliyeti" value={formatMoney(preview.deducted * Number(row.unitCost || 0))} /><MiniValue label="Mevcut stok" value={`${item?.currentQuantity ?? "-"} ${unitLabel(row.stockUnit)}`} /><MiniValue label="Net stok hareketi" value={`${(preview.deducted - Number(row.previouslyProcessedQuantity || 0)).toFixed(4)} ${unitLabel(row.stockUnit)}`} /></div>
+              {!row.finalized && <button className="btn-secondary mt-4" disabled={loading} onClick={() => saveInventoryRow(row)}>Bu urunu kaydet</button>}
+            </div>;
+          })}
+        </div>}
+
+        {!inventoryFinalized && <div className="mt-6 flex flex-col gap-3 border-t border-stone-200 pt-5 md:flex-row md:items-end">
+          <Field label="Plan disi stok urunu"><select className="input-field min-w-64" value={newInventoryItemId || ""} onChange={(e) => setNewInventoryItemId(Number(e.target.value))}>{inventoryItems.filter((item) => !inventoryRows.some((row) => row.inventoryItemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <button className="btn-secondary" type="button" disabled={loading || !newInventoryItemId || inventoryRows.some((row) => row.inventoryItemId === newInventoryItemId)} onClick={addInventoryRow}>Urunu kapanisa ekle</button>
+        </div>}
+
+        {inventoryRows.length > 0 && <button className="btn-success mt-6 w-full" disabled={loading || inventoryFinalized || inventoryPendingCount > 0} onClick={finalizeInventory}>Stok ve fireyi onayla, stoktan dus</button>}
+      </section>
+
+      <section className="section-card">
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">2. Gider dogrulamasi</h3>
+            <p className="text-sm text-slate-500">Her kalemde gerceklesen birim fiyat, miktar, durum ve odeme bilgisini kaydedin.</p>
+          </div>
+          <span className={pillClass(allFinalized ? "PAID" : "PENDING")}>{allFinalized ? "Giderler kilitlendi" : `${pendingCount} kalem bekliyor`}</span>
+        </div>
+
+        <div className="space-y-4">
+          {costs.map((row) => (
+            <div key={row.id} className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div><div className="font-black text-slate-950">{row.name}</div><div className="text-sm text-slate-500">Tahmin: {row.estimatedQuantity} x {formatMoney(row.estimatedUnitCost)} = {formatMoney(row.estimatedTotalCost)}</div></div>
+                <span className={pillClass(row.finalized ? "PAID" : row.verificationStatus === "PENDING" ? "PENDING" : "ACTIVE")}>{verificationLabel(row.verificationStatus)}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <Field label="Dogrulama"><select className="input-field" value={row.verificationStatus} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { verificationStatus: e.target.value as EventCostRealization["verificationStatus"] })}><option value="PENDING">Bekliyor</option><option value="CONFIRMED">Tahmin dogru</option><option value="ADJUSTED">Duzeltildi</option><option value="NOT_INCURRED">Gerceklesmedi</option></select></Field>
+                <Field label="Gercek birim fiyat"><input className="input-field" type="number" min="0" step="0.01" value={row.actualUnitCost} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualUnitCost: Number(e.target.value) })} /></Field>
+                <Field label="Gercek miktar"><input className="input-field" type="number" min="0" step="0.01" value={row.actualQuantity} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualQuantity: Number(e.target.value) })} /></Field>
+                <Field label="Gercek toplam"><div className="input-field font-black">{formatMoney(row.verificationStatus === "NOT_INCURRED" ? 0 : row.actualTotalCost)}</div></Field>
+                {row.verificationStatus !== "NOT_INCURRED" && <>
+                  <Field label="Odeme durumu"><select className="input-field" value={row.paymentStatus} disabled={row.finalized || row.paymentStatus === "STOCK" || Boolean(row.financialTransactionId)} onChange={(e) => updateLocal(row.id, { paymentStatus: e.target.value as EventCostRealization["paymentStatus"] })}><option value="UNPAID">Odenmedi</option><option value="PAID">Odendi</option><option value="STOCK">Stoktan karsilandi</option></select></Field>
+                  <Field label="Cari / tedarikci"><select className="input-field" value={row.contactId ?? ""} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { contactId: Number(e.target.value) || null })}><option value="">Cari yok</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></Field>
+                  {row.paymentStatus === "PAID" && <>
+                    <Field label="Hesap"><select className="input-field" value={row.accountId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { accountId: Number(e.target.value) || null })}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
+                    <Field label="Odeme yontemi"><select className="input-field" value={row.paymentMethodId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { paymentMethodId: Number(e.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
+                    <Field label="Finans kategorisi"><select className="input-field" value={row.financialCategoryId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { financialCategoryId: Number(e.target.value) || null })}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
+                    <Field label="Odeme tarihi"><input className="input-field" type="date" value={row.transactionDate ?? today()} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { transactionDate: e.target.value })} /></Field>
+                  </>}
+                </>}
+                <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={row.notes ?? ""} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { notes: e.target.value })} /></label>
+              </div>
+              {!row.finalized && row.paymentStatus !== "STOCK" && <button className="btn-secondary mt-4" disabled={loading} onClick={() => saveCost(row)}>Bu kalemi kaydet</button>}
+            </div>
+          ))}
+        </div>
+
+        {!allFinalized && <div className="mt-6 border-t border-stone-200 pt-5">
+          <h4 className="text-lg font-black">Planlanmamis gider ekle</h4>
+          <form onSubmit={createUnexpectedCost} className="form-grid mt-3">
+            <Field label="Kategori"><select className="input-field" value={newCost.costCategoryId} onChange={(e) => setNewCost({ ...newCost, costCategoryId: Number(e.target.value) })}>{costCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
+            <Field label="Gider adi"><input className="input-field" value={newCost.name} onChange={(e) => setNewCost({ ...newCost, name: e.target.value })} required /></Field>
+            <Field label="Birim fiyat"><input className="input-field" type="number" min="0" step="0.01" value={newCost.actualUnitCost} onChange={(e) => setNewCost({ ...newCost, actualUnitCost: Number(e.target.value) })} required /></Field>
+            <Field label="Miktar"><input className="input-field" type="number" min="0" step="0.01" value={newCost.actualQuantity} onChange={(e) => setNewCost({ ...newCost, actualQuantity: Number(e.target.value) })} required /></Field>
+            <button className="btn-secondary xl:col-span-4" disabled={loading}>Ek gideri listeye ekle</button>
+          </form>
+        </div>}
+
+        <button className="btn-success mt-6 w-full" disabled={loading || !inventoryFinalized || allFinalized || costs.length === 0 || pendingCount > 0} onClick={finalizeCosts}>Tum giderleri onayla ve kilitle</button>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">3. Servis hakedişi</h3>
+            <p className="text-sm text-slate-500">Gerçekleşen servis havuzunu etkinlikte seçilmiş personele servis puanlarıyla otomatik dağıtın.</p>
+          </div>
+          <span className={pillClass(servicePayoutClosed ? "PAID" : "PENDING")}>
+            {servicePayout?.closingStatus === "SKIPPED" ? "Servis yok" : servicePayout?.closingStatus === "FINALIZED" ? "Hakediş kilitlendi" : "Doğrulama bekliyor"}
+          </span>
+        </div>
+
+        {!servicePayout ? <div className="empty-state">Servis hakedişi bilgisi yüklenemedi.</div> : <>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <Field label="Toplam servis tutarı"><input className="input-field" type="number" min="0" step="0.01" value={servicePayout.totalServiceAmount} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, totalServiceAmount: Number(event.target.value) })} /></Field>
+            <Field label="Hakediş tarihi"><input className="input-field" type="date" value={servicePayout.payoutDate} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, payoutDate: event.target.value })} /></Field>
+            <Field label="Ödeme durumu"><select className="input-field" value={servicePayout.paymentStatus} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, paymentStatus: event.target.value as ServicePayout["paymentStatus"] })}><option value="UNPAID">Ödeme bekliyor</option><option value="PAID">Ödendi</option></select></Field>
+            <Field label="Finans kategorisi"><select className="input-field" value={servicePayout.categoryId ?? ""} disabled={servicePayoutClosed || servicePayout.totalServiceAmount <= 0} onChange={(event) => setServicePayout({ ...servicePayout, categoryId: Number(event.target.value) || null })}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
+            {servicePayout.paymentStatus === "PAID" && <>
+              <Field label="Hesap"><select className="input-field" value={servicePayout.accountId ?? ""} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, accountId: Number(event.target.value) || null })}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
+              <Field label="Ödeme yöntemi"><select className="input-field" value={servicePayout.paymentMethodId ?? ""} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, paymentMethodId: Number(event.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
+              <Field label="Ödeme tarihi"><input className="input-field" type="date" value={servicePayout.paymentDate ?? today()} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, paymentDate: event.target.value })} /></Field>
+            </>}
+            <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={servicePayout.notes ?? ""} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, notes: event.target.value })} /></label>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <MiniValue label="Hak sahibi" value={servicePayoutPreview.length} />
+            <MiniValue label="Toplam puan" value={Number(servicePayout.totalPoints || 0).toFixed(2)} />
+            <MiniValue label="Puan başı" value={formatMoney(servicePayout.totalPoints > 0 ? servicePayout.totalServiceAmount / servicePayout.totalPoints : 0)} />
+          </div>
+
+          <div className="mt-5 space-y-2">
+            {servicePayoutPreview.length === 0 ? <div className="empty-state">Servis puanı bulunan etkinlik personeli yok.</div> : servicePayoutPreview.map((item) => (
+              <div key={item.employeeId} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3">
+                <span className="font-bold text-slate-950">{item.employeeName}</span>
+                <span className="text-sm text-slate-500">{item.points} puan</span>
+                <span className="font-black text-slate-950">{formatMoney(item.payoutAmount)}</span>
+              </div>
+            ))}
+          </div>
+
+          {!servicePayoutClosed && <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <button className="btn-secondary" disabled={loading} onClick={saveServicePayout}>Taslağı kaydet</button>
+            <button className="btn-success" disabled={loading || !allFinalized || (servicePayout.totalServiceAmount > 0 && (servicePayoutPreview.length === 0 || !servicePayout.categoryId || (servicePayout.paymentStatus === "PAID" && (!servicePayout.accountId || !servicePayout.paymentDate))))} onClick={finalizeServicePayout}>{servicePayout.totalServiceAmount > 0 ? "Hakedişi dağıt ve kilitle" : "Servis yok, adımı tamamla"}</button>
+          </div>}
+
+          {servicePayout.closingStatus === "FINALIZED" && servicePayout.paymentStatus === "UNPAID" && <div className="mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-5">
+            <h4 className="font-black text-amber-950">Bekleyen servis ödemesi</h4>
+            <p className="mt-1 text-sm text-amber-800">Hakediş maliyete dahil edildi. Ödeme yapıldığında finans hareketini buradan oluşturun.</p>
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <Field label="Hesap"><select className="input-field" value={servicePayout.accountId ?? ""} onChange={(event) => setServicePayout({ ...servicePayout, accountId: Number(event.target.value) || null })}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
+              <Field label="Ödeme yöntemi"><select className="input-field" value={servicePayout.paymentMethodId ?? ""} onChange={(event) => setServicePayout({ ...servicePayout, paymentMethodId: Number(event.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
+              <Field label="Finans kategorisi"><select className="input-field" value={servicePayout.categoryId ?? ""} onChange={(event) => setServicePayout({ ...servicePayout, categoryId: Number(event.target.value) || null })}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
+              <Field label="Ödeme tarihi"><input className="input-field" type="date" value={servicePayout.paymentDate ?? today()} onChange={(event) => setServicePayout({ ...servicePayout, paymentDate: event.target.value })} /></Field>
+            </div>
+            <button className="btn-success mt-4 w-full" disabled={loading || !servicePayout.accountId || !servicePayout.categoryId || !servicePayout.paymentDate} onClick={payServicePayout}>Ödendi olarak kaydet</button>
+          </div>}
+        </>}
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4"><h3 className="text-xl font-black">4. Kapanış raporu</h3><p className="text-sm text-slate-500">Rapor yalnızca stok, giderler ve servis hakedişi doğrulanıp kilitlendikten sonra nihai gelir, maliyet ve kârı kaydeder.</p></div>
+        <form onSubmit={submitReport} className="space-y-4">
+          <Field label="Rapor notu"><textarea className="input-field min-h-28" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          <button className="btn-primary" disabled={loading || !allFinalized || !servicePayoutClosed}>{report ? "Raporu yeniden hesapla" : "Nihai raporu oluştur"}</button>
         </form>
       </section>
 
-      {report ? (
-        <>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-            <Metric title="Gerçek kişi" value={report.actualGuestCount} />
-            <Metric title="Nihai bilet" value={formatMoney(report.finalTicketPrice)} />
-            <Metric title="Tahsil edilen" value={formatMoney(report.collectedPaymentAmount)} />
-            <Metric title="Kalan tahsilat" value={formatMoney(report.remainingReceivableAmount)} />
-          </div>
-
-          <section className="section-card">
-            <h3 className="mb-4 text-xl font-black">Gelir ve karlılık</h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <Metric title="Brüt bilet potansiyeli" value={formatMoney(report.grossTicketPotential)} />
-              <Metric title="Gerçekleşen gelir" value={formatMoney(report.actualTotalRevenue)} />
-              <Metric title="Gerçekleşen maliyet" value={formatMoney(report.actualTotalCost)} />
-              <Metric title="Gerçekleşen kar" value={formatMoney(report.actualProfit)} />
-              <Metric title="Tahmini kar" value={formatMoney(report.estimatedProfit)} />
-              <Metric title="Kar farkı" value={formatMoney(report.profitDifference)} />
-            </div>
-          </section>
-
-          <section className="section-card">
-            <h3 className="mb-4 text-xl font-black">Tahmini / gerçekleşen karşılaştırması</h3>
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr><th>Kalem</th><th>Tahmini</th><th>Gerçekleşen</th><th>Fark / Not</th></tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Gelir</td>
-                    <td>{formatMoney(report.estimatedTotalRevenue)}</td>
-                    <td>{formatMoney(report.actualTotalRevenue)}</td>
-                    <td>{formatMoney(report.actualTotalRevenue - report.estimatedTotalRevenue)}</td>
-                  </tr>
-                  <tr>
-                    <td>Maliyet</td>
-                    <td>{formatMoney(report.estimatedTotalCost)}</td>
-                    <td>{formatMoney(report.actualTotalCost)}</td>
-                    <td>Finalize edilmiş maliyetler kullanıldı</td>
-                  </tr>
-                  <tr>
-                    <td>Kar</td>
-                    <td>{formatMoney(report.estimatedProfit)}</td>
-                    <td>{formatMoney(report.actualProfit)}</td>
-                    <td>{formatMoney(report.profitDifference)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      ) : (
-        <div className="empty-state">
-          Henüz rapor üretilmedi. Rapor üretildiğinde sistem etkinlik verilerinden gelir, maliyet, kar ve kalan tahsilatı hesaplar.
-        </div>
-      )}
+      {report && <>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4"><Metric title="Gercek kisi" value={report.actualGuestCount} /><Metric title="Tahsil edilen" value={formatMoney(report.collectedPaymentAmount)} /><Metric title="Kalan tahsilat" value={formatMoney(report.remainingReceivableAmount)} /><Metric title="Gerceklesen kar" value={formatMoney(report.actualProfit)} /></div>
+        <section className="section-card"><h3 className="mb-4 text-xl font-black">Tahmin ve gerceklesen</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Kalem</th><th>Tahmini</th><th>Gerceklesen</th><th>Fark</th></tr></thead><tbody><tr><td>Gelir</td><td>{formatMoney(report.estimatedTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue - report.estimatedTotalRevenue)}</td></tr><tr><td>Maliyet</td><td>{formatMoney(report.estimatedTotalCost)}</td><td>{formatMoney(report.actualTotalCost)}</td><td>{formatMoney(report.actualTotalCost - report.estimatedTotalCost)}</td></tr><tr><td>Kar</td><td>{formatMoney(report.estimatedProfit)}</td><td>{formatMoney(report.actualProfit)}</td><td>{formatMoney(report.profitDifference)}</td></tr></tbody></table></div></section>
+      </>}
     </div>
   );
 }
 
 function Metric({ title, value }: { title: string; value: string | number }) {
   return <div className="metric-card"><div className="metric-label">{title}</div><div className="metric-value">{value}</div></div>;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="block"><span className="field-label">{label}</span>{children}</label>;
+}
+
+function verificationLabel(status: EventCostRealization["verificationStatus"]) {
+  if (status === "CONFIRMED") return "Tahmin dogru";
+  if (status === "ADJUSTED") return "Duzeltildi";
+  if (status === "NOT_INCURRED") return "Gerceklesmedi";
+  return "Bekliyor";
+}
+
+function MiniValue({ label, value }: { label: string; value: string | number }) {
+  return <div className="rounded-2xl bg-stone-50 px-4 py-3"><div className="text-xs font-bold uppercase text-slate-500">{label}</div><div className="mt-1 font-black text-slate-950">{value}</div></div>;
+}
+
+function compatibleClosingUnits(stockUnit: InventoryUnit): InventoryUnit[] {
+  if (stockUnit === "BOTTLE") return ["BOTTLE", "MILLILITER", "LITER"];
+  if (stockUnit === "MILLILITER" || stockUnit === "LITER") return ["MILLILITER", "LITER"];
+  if (stockUnit === "GRAM" || stockUnit === "KILOGRAM") return ["GRAM", "KILOGRAM"];
+  return [stockUnit];
+}
+
+function closingInventoryPreview(row: EventInventoryReconciliation, item?: InventoryItem) {
+  const consumption = Number(row.actualConsumptionInput || 0);
+  const waste = Number(row.manualWasteInput || 0);
+  if (row.stockUnit === "BOTTLE") {
+    if (row.inputUnit === "BOTTLE") return { deducted: Math.ceil(consumption + waste), autoWasteMl: 0 };
+    const volume = Number(item?.bottleVolumeMl || 0);
+    if (volume <= 0) return { deducted: 0, autoWasteMl: 0 };
+    const totalMl = row.inputUnit === "LITER" ? (consumption + waste) * 1000 : consumption + waste;
+    const deducted = totalMl > 0 ? Math.ceil(totalMl / volume) : 0;
+    return { deducted, autoWasteMl: Math.max(0, deducted * volume - totalMl) };
+  }
+  const deducted = convertClosingQuantity(row.stockUnit, row.inputUnit, consumption + waste);
+  return { deducted, autoWasteMl: 0 };
+}
+
+function distributeServicePayout(payout: ServicePayout | null): ServicePayoutItem[] {
+  if (!payout) return [];
+  const eligible = payout.items.filter((item) => Number(item.points || 0) > 0);
+  const totalPoints = eligible.reduce((sum, item) => sum + Number(item.points || 0), 0);
+  const totalCents = Math.round(Number(payout.totalServiceAmount || 0) * 100);
+  let allocatedCents = 0;
+  return eligible.map((item, index) => {
+    const cents = index === eligible.length - 1
+      ? totalCents - allocatedCents
+      : Math.floor(totalCents * Number(item.points || 0) / totalPoints);
+    allocatedCents += cents;
+    return { ...item, payoutAmount: cents / 100 };
+  });
+}
+
+function convertClosingQuantity(stockUnit: InventoryUnit, inputUnit: InventoryUnit, amount: number) {
+  if (stockUnit === inputUnit) return amount;
+  if (stockUnit === "MILLILITER" && inputUnit === "LITER") return amount * 1000;
+  if (stockUnit === "LITER" && inputUnit === "MILLILITER") return amount / 1000;
+  if (stockUnit === "GRAM" && inputUnit === "KILOGRAM") return amount * 1000;
+  if (stockUnit === "KILOGRAM" && inputUnit === "GRAM") return amount / 1000;
+  return amount;
+}
+
+function unitLabel(unit: InventoryUnit) {
+  if (unit === "BOTTLE") return "Sise";
+  if (unit === "MILLILITER") return "ml";
+  if (unit === "LITER") return "Litre";
+  if (unit === "GRAM") return "gr";
+  if (unit === "KILOGRAM") return "kg";
+  return "Adet";
 }

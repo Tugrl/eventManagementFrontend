@@ -1,5 +1,5 @@
 ﻿import { api } from "./axios";
-import type { CostRequest, PostCostToFinanceRequest } from "../types/cost";
+import type { CostRequest, EventCostRealizationCreateRequest, EventCostRealizationRequest, PostCostToFinanceRequest } from "../types/cost";
 
 export const costApi = {
   categories: () => api.get("/api/cost-categories"),
@@ -11,6 +11,10 @@ export const costApi = {
   updateCost: (id: number, payload: CostRequest) => api.put(`/api/event-costs/${id}`, payload),
   deleteCost: (id: number) => api.delete(`/api/event-costs/${id}`),
   postToFinance: (id: number, payload: PostCostToFinanceRequest) => api.post(`/api/event-costs/${id}/post-to-finance`, payload),
-  summary: (eventId: number) => api.get(`/api/events/${eventId}/cost-summary`)
+  summary: (eventId: number) => api.get(`/api/events/${eventId}/cost-summary`),
+  closingCosts: (eventId: number) => api.get(`/api/events/${eventId}/closing-costs`),
+  createClosingCost: (eventId: number, payload: EventCostRealizationCreateRequest) => api.post(`/api/events/${eventId}/closing-costs`, payload),
+  updateClosingCost: (eventId: number, id: number, payload: EventCostRealizationRequest) => api.put(`/api/events/${eventId}/closing-costs/${id}`, payload),
+  finalizeClosingCosts: (eventId: number) => api.post(`/api/events/${eventId}/closing-costs/finalize`)
 };
 

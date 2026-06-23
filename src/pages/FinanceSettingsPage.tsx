@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { financeApi } from "../api/financeApi";
 import type { ApiResponse } from "../types/api";
 import { resolveApiError } from "../types/api";
@@ -10,6 +11,7 @@ import type {
   FinancialCategoryRequest,
   FinancialCategoryType,
   FinancialScope,
+  OperationGroup,
   RevenueChannel,
   RevenueChannelRequest,
   RevenueChannelType
@@ -34,6 +36,20 @@ const scopes: { value: FinancialScope; label: string }[] = [
   { value: "BOTH", label: "İkisi" }
 ];
 
+const operationGroups: { value: OperationGroup; label: string }[] = [
+  { value: "GENERAL_EXPENSE", label: "Genel gider" },
+  { value: "FIXED_STAFF", label: "Sabit personel" },
+  { value: "EXTRA_STAFF", label: "Ek personel" },
+  { value: "INVENTORY_CONSUMPTION", label: "Stok tuketim" },
+  { value: "INVENTORY_WASTE", label: "Stok fire" },
+  { value: "CURRENT_ACCOUNT", label: "Cari" },
+  { value: "RESERVATION_DEPOSIT", label: "Rezervasyon kaporasi" },
+  { value: "RESERVATION_BALANCE", label: "Rezervasyon kalan odeme" },
+  { value: "EVENT_REVENUE", label: "Etkinlik geliri" },
+  { value: "EVENT_EXPENSE", label: "Etkinlik gideri" },
+  { value: "OTHER", label: "Diger" }
+];
+
 const channelTypes: { value: RevenueChannelType; label: string }[] = [
   { value: "DIRECT_SALE", label: "Direkt satış" },
   { value: "TICKET_PLATFORM", label: "Bilet platformu" },
@@ -48,6 +64,7 @@ const initialCategory: FinancialCategoryRequest = {
   name: "",
   categoryType: "EXPENSE",
   scope: "BOTH",
+  operationGroup: "OTHER",
   parentId: null,
   description: ""
 };
@@ -65,6 +82,17 @@ const initialChannel: RevenueChannelRequest = {
   sortOrder: 0
 };
 
+const recommendedCategoryBlueprint = [
+  { title: "Genel Giderler", hint: "Kira, fatura, satin alma, teknik, temizlik", scope: "COMPANY" },
+  { title: "Sabit Personel", hint: "Maas, gunluk ekip maliyeti, vardiya baz maliyet", scope: "BOTH" },
+  { title: "Ek Personel", hint: "Part-time, gece bazli ek ekip, destek ekip", scope: "BOTH" },
+  { title: "Stok Tuketim", hint: "Etkinlikte kullanilan urun maliyeti", scope: "BOTH" },
+  { title: "Stok Fire", hint: "Zayi, ikram, kayip, acik sise farklari", scope: "BOTH" },
+  { title: "Cari", hint: "Tedarikci odemesi ve musteri tahsilati", scope: "BOTH" },
+  { title: "Rezervasyon Kaporasi", hint: "Telefon veya banka uzerinden alinan on odeme", scope: "EVENT" },
+  { title: "Etkinlik Geliri", hint: "Bilet, kapi satisi, masa satisi, sponsor", scope: "EVENT" }
+] as const;
+
 export function FinanceSettingsPage() {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
   const [categories, setCategories] = useState<FinancialCategory[]>([]);
@@ -77,6 +105,19 @@ export function FinanceSettingsPage() {
   const [editingChannelId, setEditingChannelId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const setupCards = useMemo(() => ([
+    { title: "Hesaplar", value: `${accounts.length}`, hint: "Kasa, banka, POS" },
+    { title: "Kategoriler", value: `${categories.length}`, hint: "Gelir ve gider basliklari" },
+    { title: "Gelir kanallari", value: `${channels.length}`, hint: "Direkt satis, platform, diger" }
+  ]), [accounts.length, categories.length, channels.length]);
+
+  const operationalLinks = [
+    { to: "/company-expenses", title: "Genel giderler", hint: "Sirket ana gider kalemlerini yonet" },
+    { to: "/staff", title: "Personel", hint: "Sabit ve ek personel akisini yonet" },
+    { to: "/inventory", title: "Stok ve fire", hint: "Tuketim, fire ve kisi basi maliyet" },
+    { to: "/contacts", title: "Cari kartlar", hint: "Musteri ve tedarikci bakiyeleri" }
+  ];
 
   const load = async () => {
     const [accountRes, categoryRes, channelRes] = await Promise.all([financeApi.accounts(), financeApi.categories(), financeApi.revenueChannels()]);
@@ -169,6 +210,7 @@ export function FinanceSettingsPage() {
       name: row.name,
       categoryType: row.categoryType,
       scope: row.scope,
+      operationGroup: row.operationGroup,
       description: row.description || ""
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -228,6 +270,49 @@ export function FinanceSettingsPage() {
       </div>
 
       {error && <p className="error-box">{error}</p>}
+
+      <section className="section-card">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h3 className="text-xl font-black">Ayar merkezi</h3>
+            <p className="text-sm text-slate-500">Burada tanimlar var; operasyonel listeler ise kendi ekranlarinda. Bu ayrim arayuzu daha sade tutar.</p>
+          </div>
+          <Link to="/reports" className="btn-secondary">Raporlara git</Link>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {setupCards.map((card) => (
+            <div key={card.title} className="rounded-3xl border border-stone-200 bg-white p-4">
+              <div className="text-sm font-bold text-slate-500">{card.title}</div>
+              <div className="mt-2 text-2xl font-black text-slate-950">{card.value}</div>
+              <div className="mt-1 text-xs text-slate-500">{card.hint}</div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {operationalLinks.map((item) => (
+            <Link key={item.to} to={item.to} className="rounded-3xl border border-stone-200 bg-stone-50 p-4 transition hover:-translate-y-0.5 hover:bg-white hover:shadow-md">
+              <div className="font-black text-slate-950">{item.title}</div>
+              <div className="mt-1 text-sm text-slate-500">{item.hint}</div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4">
+          <h3 className="text-xl font-black">Onerilen kategori omurgasi</h3>
+          <p className="text-sm text-slate-500">Musteri gorusmesine gore ilk kurulmasi tavsiye edilen ana kalemler bunlar. Kategorileri acarken once bu iskeleti baz alin.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {recommendedCategoryBlueprint.map((item) => (
+            <div key={item.title} className="rounded-3xl border border-stone-200 bg-stone-50 p-4">
+              <div className="font-black text-slate-950">{item.title}</div>
+              <div className="mt-1 text-sm text-slate-500">{item.hint}</div>
+              <div className="mt-3 text-xs font-bold uppercase tracking-[0.16em] text-amber-700">{scopeLabel(item.scope)}</div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="section-card">
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -312,6 +397,11 @@ export function FinanceSettingsPage() {
                 {scopes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </Field>
+            <Field label="Operasyon grubu">
+              <select className="input-field" value={categoryForm.operationGroup} onChange={(e) => setCategoryForm({ ...categoryForm, operationGroup: e.target.value as OperationGroup })}>
+                {operationGroups.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+            </Field>
             <Field label="Üst kategori">
               <select className="input-field" value={categoryForm.parentId ?? ""} onChange={(e) => setCategoryForm({ ...categoryForm, parentId: Number(e.target.value) || null })}>
                 <option value="">Yok</option>
@@ -364,6 +454,7 @@ export function FinanceSettingsPage() {
                     <th>Ad</th>
                     <th>Tip</th>
                     <th>Kapsam</th>
+                    <th>Grup</th>
                     <th>İşlem</th>
                   </tr>
                 </thead>
@@ -373,6 +464,7 @@ export function FinanceSettingsPage() {
                       <td><div className="font-bold text-slate-950">{row.name}</div><div className="text-xs text-slate-500">{row.isDefault ? "Varsayılan" : row.description || "-"}</div></td>
                       <td>{typeLabel(row.categoryType)}</td>
                       <td>{scopeLabel(row.scope)}</td>
+                      <td>{operationGroupLabel(row.operationGroup)}</td>
                       <td><div className="flex flex-wrap gap-2"><button className="btn-secondary !px-3 !py-2" onClick={() => editCategory(row)}>Düzenle</button><button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => deleteCategory(row)}>Sil</button></div></td>
                     </tr>
                   ))}
@@ -426,6 +518,10 @@ function accountLabel(value: AccountType) {
 
 function scopeLabel(value: FinancialScope) {
   return scopes.find((item) => item.value === value)?.label ?? value;
+}
+
+function operationGroupLabel(value: OperationGroup) {
+  return operationGroups.find((item) => item.value === value)?.label ?? value;
 }
 
 function channelLabel(value: RevenueChannelType) {

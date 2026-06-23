@@ -12,5 +12,6 @@ export const eventApi = {
   updateStatus: (eventId: number, status: EventItem["status"]) => api.patch(`/api/events/${eventId}/status`, { status }),
   finalizeCosts: (eventId: number) => api.patch(`/api/events/${eventId}/finalize-costs`),
   finalizeConsumption: (eventId: number) => api.patch(`/api/events/${eventId}/finalize-consumption`),
+  finalizePricing: (eventId: number) => api.patch(`/api/events/${eventId}/finalize-pricing`),
   remove: (eventId: number) => api.delete(`/api/events/${eventId}`)
 };

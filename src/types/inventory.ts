@@ -79,3 +79,40 @@ export interface EventInventoryUsage {
   financialTransactionId: number | null;
   notes: string | null;
 }
+
+export type InventoryReconciliationStatus = "PENDING" | "VERIFIED";
+
+export interface EventInventoryReconciliation {
+  id: number;
+  eventId: number;
+  inventoryItemId: number;
+  itemName: string;
+  stockUnit: InventoryUnit;
+  inputUnit: InventoryUnit;
+  plannedQuantity: number;
+  actualConsumptionInput: number;
+  manualWasteInput: number;
+  actualConsumptionStock: number;
+  totalWasteStock: number;
+  automaticWasteMl: number;
+  deductedQuantity: number;
+  previouslyProcessedQuantity: number;
+  unitCost: number;
+  totalCost: number;
+  actualGuestCount: number;
+  usageDate: string;
+  status: InventoryReconciliationStatus;
+  finalized: boolean;
+  inventoryMovementId: number | null;
+  notes: string | null;
+}
+
+export interface EventInventoryReconciliationRequest {
+  inputUnit: InventoryUnit;
+  actualConsumption: number;
+  manualWaste: number;
+  actualGuestCount: number;
+  usageDate: string;
+  status: InventoryReconciliationStatus;
+  notes?: string | null;
+}

@@ -1,9 +1,13 @@
 import { api } from "./axios";
 import type {
   DailyCashCloseRequest,
+  FinanceDocumentFilters,
+  FinanceDocumentRequest,
+  FinanceDocumentSettlementRequest,
   FinancialAccountRequest,
   FinancialCategoryRequest,
   FinancialCategoryType,
+  FinancialTransactionFilters,
   FinancialTransactionRequest,
   RevenueChannelRequest
 } from "../types/finance";
@@ -22,7 +26,16 @@ export const financeApi = {
   createRevenueChannel: (payload: RevenueChannelRequest) => api.post("/api/finance/revenue-channels", payload),
   updateRevenueChannel: (id: number, payload: RevenueChannelRequest) => api.put(`/api/finance/revenue-channels/${id}`, payload),
   deleteRevenueChannel: (id: number) => api.delete(`/api/finance/revenue-channels/${id}`),
-  transactions: (startDate?: string, endDate?: string) => api.get("/api/finance/transactions", { params: { startDate, endDate } }),
+  transactions: (startDate?: string, endDate?: string, filters: FinancialTransactionFilters = {}) =>
+    api.get("/api/finance/transactions", { params: { startDate, endDate, ...filters } }),
+  documents: (startDate?: string, endDate?: string, filters: FinanceDocumentFilters = {}) =>
+    api.get("/api/finance/documents", { params: { startDate, endDate, ...filters } }),
+  documentDetail: (id: number) => api.get(`/api/finance/documents/${id}`),
+  createDocument: (payload: FinanceDocumentRequest) => api.post("/api/finance/documents", payload),
+  updateDocument: (id: number, payload: FinanceDocumentRequest) => api.put(`/api/finance/documents/${id}`, payload),
+  createSettlement: (id: number, payload: FinanceDocumentSettlementRequest) => api.post(`/api/finance/documents/${id}/settlements`, payload),
+  voidDocument: (id: number, reason: string) => api.post(`/api/finance/documents/${id}/void`, { reason }),
+  dashboardSummary: () => api.get("/api/finance/dashboard-summary"),
   createTransaction: (payload: FinancialTransactionRequest) => api.post("/api/finance/transactions", payload),
   voidTransaction: (id: number, reason: string) => api.post(`/api/finance/transactions/${id}/void`, { reason }),
   dailySummary: (date?: string) => api.get("/api/finance/daily-cash/summary", { params: date ? { date } : undefined }),

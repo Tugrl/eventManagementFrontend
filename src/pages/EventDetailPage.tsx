@@ -138,12 +138,41 @@ export function EventDetailPage() {
   const revenueTotal = revenues.reduce((sum, row) => sum + Number(row.amount || 0), 0);
   const remainingTarget = Math.max(Number(event.targetRevenueAmount || 0) - revenueTotal, 0);
   const primaryContactName = event.primaryContactId ? contacts.find((contact) => contact.id === event.primaryContactId)?.name ?? "-" : "-";
+  const depositCompletion = summary.totalReservationCount > 0
+    ? Math.round((summary.paidDepositCount / summary.totalReservationCount) * 100)
+    : 100;
+  const operationSteps = [
+    {
+      title: "Rezervasyon akisi",
+      done: summary.activeReservationCount > 0 || summary.totalReservationCount > 0,
+      detail: `${summary.activeReservationCount} aktif rezervasyon, ${summary.pendingDepositCount} kapora bekleyen`,
+      to: `/events/${id}/reservations`
+    },
+    {
+      title: "Maliyet girisi",
+      done: event.costFinalized,
+      detail: event.costFinalized ? "Etkinlik maliyetleri tamamlandi" : "Gider kalemleri son kontrol bekliyor",
+      to: `/events/${id}/costs`
+    },
+    {
+      title: "Stok ve fire",
+      done: event.consumptionFinalized,
+      detail: event.consumptionFinalized ? "Tuketim plani kapatildi" : "Tuketim ve fire bilgisi bekleniyor",
+      to: `/events/${id}/consumption`
+    },
+    {
+      title: "Fiyat ve kar",
+      done: event.pricingFinalized,
+      detail: event.pricingFinalized ? "Fiyatlama netlesti" : "Karlilik kontrolu tamamlanmadi",
+      to: `/events/${id}/pricing`
+    }
+  ];
   const quickActions = [
-    { label: "Gelir gir", hint: "Tahsilat, bilet, sponsor", action: () => document.getElementById("revenue-section")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
-    { label: "Maliyetler", hint: "Etkinlik giderleri", to: `/events/${id}/costs` },
-    { label: "Tuketim planı", hint: "Stok ve fire", to: `/events/${id}/consumption` },
-    { label: "Fiyatlama", hint: "Bilet ve hedef kar", to: `/events/${id}/pricing` },
-    { label: "Rezervasyon", hint: "Müşteri kayıtları", to: `/events/${id}/reservations` }
+    { step: "1", label: "Kurulum akışı", hint: "Ekip, maliyet, fire ve fiyat", to: `/events/${id}/setup` },
+    { step: "2", label: "Rezervasyon", hint: "Müşteri kayıtları", to: `/events/${id}/reservations` },
+    { step: "3", label: "Gelir gir", hint: "Tahsilat, bilet, sponsor", action: () => document.getElementById("revenue-section")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+    { step: "4", label: "Maliyetler", hint: "Etkinlik giderleri", to: `/events/${id}/costs` },
+    { step: "5", label: "Rapor ve fiyat", hint: "Kar ve kapanış takibi", to: `/events/${id}/pricing` }
   ];
 
   return (
@@ -179,6 +208,70 @@ export function EventDetailPage() {
       </section>
 
       <section className="section-card">
+        <div className="mb-4">
+          <h3 className="text-xl font-black">Etkinlik operasyon ozeti</h3>
+          <p className="text-sm text-slate-500">Rezervasyon, kapora ve sahne hazırlığını tek bakışta görün.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <Metric title="Aktif rezervasyon" value={summary.activeReservationCount} />
+          <Metric title="Onayli kisi" value={summary.confirmedGuestCount} />
+          <Metric title="Bekleyen kapora" value={summary.pendingDepositCount} />
+          <Metric title="Toplam kapora" value={formatMoney(summary.totalDepositAmount)} />
+        </div>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">Hazirlik adimlari</h3>
+            <p className="text-sm text-slate-500">Etkinliğe kadar hangi bölüm tamamlandı, hangisi bekliyor burada görülür.</p>
+          </div>
+          <div className="text-sm font-bold text-slate-700">{operationSteps.filter((item) => item.done).length} / {operationSteps.length} adim tamam</div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {operationSteps.map((item) => (
+            <Link key={item.title} to={item.to} className="rounded-3xl border border-stone-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div className="font-black text-slate-950">{item.title}</div>
+                <span className={item.done ? "status-pill bg-emerald-100 text-emerald-800" : "status-pill bg-amber-100 text-amber-800"}>
+                  {item.done ? "Tamam" : "Bekliyor"}
+                </span>
+              </div>
+              <div className="mt-2 text-sm text-slate-500">{item.detail}</div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="section-card">
+        <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-xl font-black">Rezervasyon ve kapora durumu</h3>
+            <p className="text-sm text-slate-500">Rezervasyon yoğunluğu ve kapora tamamlama oranı aynı yerde.</p>
+          </div>
+          <Link to={`/events/${id}/reservations`} className="btn-secondary">Rezervasyonlara git</Link>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <Row label="Toplam rezervasyon" value={summary.totalReservationCount} />
+          <Row label="Aktif rezervasyon" value={summary.activeReservationCount} />
+          <Row label="Kapora odeyen" value={summary.paidDepositCount} />
+          <Row label="Kapora bekleyen" value={summary.pendingDepositCount} />
+        </div>
+        <div className="mt-4 rounded-3xl bg-stone-50 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-bold text-slate-700">Kapora tamamlama durumu</div>
+              <div className="mt-1 text-xs text-slate-500">Toplam rezervasyonların ne kadarı kaporasını tamamladı.</div>
+            </div>
+            <div className="text-2xl font-black text-slate-950">%{depositCompletion}</div>
+          </div>
+          <div className="mt-3 h-3 overflow-hidden rounded-full bg-stone-200">
+            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${depositCompletion}%` }} />
+          </div>
+        </div>
+      </section>
+
+      <section className="section-card">
         <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
           <div>
             <h3 className="text-xl font-black">Hizli islemler</h3>
@@ -192,12 +285,14 @@ export function EventDetailPage() {
           {quickActions.map((item) => (
             item.to ? (
               <Link key={item.label} to={item.to} className="rounded-3xl border border-stone-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-                <div className="font-black text-slate-950">{item.label}</div>
+                <div className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Adim {item.step}</div>
+                <div className="mt-2 font-black text-slate-950">{item.label}</div>
                 <div className="mt-1 text-sm text-slate-500">{item.hint}</div>
               </Link>
             ) : (
               <button key={item.label} type="button" onClick={item.action} className="rounded-3xl border border-stone-200 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md">
-                <div className="font-black text-slate-950">{item.label}</div>
+                <div className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Adim {item.step}</div>
+                <div className="mt-2 font-black text-slate-950">{item.label}</div>
                 <div className="mt-1 text-sm text-slate-500">{item.hint}</div>
               </button>
             )
@@ -252,13 +347,14 @@ export function EventDetailPage() {
         </section>
 
         <section className="section-card">
-          <h3 className="mb-4 text-xl font-black">Etkinlik özeti</h3>
+          <h3 className="mb-4 text-xl font-black">Gelir odagi</h3>
           <div className="space-y-3">
             <Row label="Beklenen kisi" value={event.expectedGuestCount} />
             <Row label="Kapasite" value={event.maxCapacity} />
-            <Row label="Planlanan bilet" value={event.expectedGuestCount} />
+            <Row label="Planlanan bilet" value={event.targetTicketCount ?? event.expectedGuestCount} />
             <Row label="Davetiye" value={event.complimentaryGuestCount ?? 0} />
             <Row label="Ana muhatap" value={primaryContactName} />
+            <Row label="Kalan hedef" value={formatMoney(remainingTarget)} />
           </div>
         </section>
       </div>

@@ -21,20 +21,27 @@ export interface EmployeeRequest {
   notes?: string | null;
 }
 
-export interface ServicePayoutItemRequest {
+export interface EventStaffAssignmentItemRequest {
   employeeId: number;
-  points?: number;
+  plannedDailyCost?: number | null;
+  servicePoint?: number | null;
+  notes?: string | null;
 }
 
-export interface ServicePayoutRequest {
-  payoutDate: string;
-  eventId?: number | null;
-  accountId?: number | null;
-  paymentMethodId?: number | null;
-  categoryId?: number | null;
-  totalServiceAmount: number;
-  notes?: string | null;
-  items: ServicePayoutItemRequest[];
+export interface EventStaffAssignmentRequest {
+  items: EventStaffAssignmentItemRequest[];
+}
+
+export interface EventStaffAssignment {
+  id: number;
+  eventId: number;
+  employeeId: number;
+  employeeName: string;
+  roleName: string | null;
+  employeeType: EmployeeType;
+  plannedDailyCost: number;
+  servicePoint: number;
+  notes: string | null;
 }
 
 export interface ServicePayoutItem {
@@ -45,13 +52,38 @@ export interface ServicePayoutItem {
 }
 
 export interface ServicePayout {
-  id: number;
+  id: number | null;
   payoutDate: string;
   eventId: number | null;
+  payoutSource: "MANUAL" | "EVENT_CLOSING";
+  closingStatus: "DRAFT" | "FINALIZED" | "SKIPPED";
+  paymentStatus: "UNPAID" | "PAID";
   totalServiceAmount: number;
   totalPoints: number;
   amountPerPoint: number;
   financialTransactionId: number | null;
+  accountId: number | null;
+  paymentMethodId: number | null;
+  categoryId: number | null;
+  paymentDate: string | null;
   notes: string | null;
   items: ServicePayoutItem[];
+}
+
+export interface ClosingServicePayoutRequest {
+  totalServiceAmount: number;
+  payoutDate: string;
+  paymentStatus: "UNPAID" | "PAID";
+  accountId?: number | null;
+  paymentMethodId?: number | null;
+  categoryId?: number | null;
+  paymentDate?: string | null;
+  notes?: string | null;
+}
+
+export interface ClosingServicePayoutPaymentRequest {
+  accountId: number;
+  paymentMethodId?: number | null;
+  categoryId: number;
+  paymentDate: string;
 }

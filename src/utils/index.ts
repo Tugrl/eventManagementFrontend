@@ -44,3 +44,17 @@ export const pillClass = (value?: string | null) => {
       return "status-pill bg-slate-100 text-slate-700";
   }
 };
+
+export const resolveCategoryRootName = (
+  categoryId: number | null | undefined,
+  categories: Array<{ id: number; parentId: number | null; name: string }>
+) => {
+  if (!categoryId) return "Tanimsiz";
+  const categoryMap = new Map(categories.map((category) => [category.id, category]));
+  let current = categoryMap.get(categoryId) ?? null;
+  while (current?.parentId) {
+    current = categoryMap.get(current.parentId) ?? current;
+    if (current.parentId == null) break;
+  }
+  return current?.name ?? "Tanimsiz";
+};
