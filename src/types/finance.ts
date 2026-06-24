@@ -289,6 +289,17 @@ export interface EventProfitReportRow {
   eventId: number;
   eventTitle: string;
   eventDate: string;
+  eventStartTime?: string | null;
+  eventEndTime?: string | null;
+  venueName?: string | null;
+  expectedGuestCount?: number | null;
+  reservationCount?: number | null;
+  pendingDepositCount?: number | null;
+  pendingDepositAmount?: number | null;
+  actualGuestCount?: number | null;
+  coverCount?: number | null;
+  eventStatus?: string | null;
+  closingStatus?: string | null;
   totalIncome: number;
   totalExpense: number;
   netProfit: number;

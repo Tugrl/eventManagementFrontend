@@ -29,6 +29,20 @@ type ClosingReport = {
   estimatedTotalCost: number;
   estimatedProfit: number;
   profitDifference: number;
+  collectedRevenueAmount?: number;
+  openReceivableAmount?: number;
+  totalAccruedRevenueAmount?: number;
+  paidCostAmount?: number;
+  openPayableAmount?: number;
+  totalAccruedCostAmount?: number;
+  cashBasisProfit?: number;
+  accrualBasisProfit?: number;
+  servicePayoutTotal?: number;
+  servicePayoutPaidAmount?: number;
+  servicePayoutRemainingAmount?: number;
+  servicePayoutDocumentBackedAmount?: number;
+  servicePayoutOpenDocumentCount?: number;
+  servicePayoutSettledDocumentCount?: number;
   notes?: string;
   updatedAt?: string;
 };
@@ -127,6 +141,49 @@ export function ClosingReportPage() {
   const inventoryFinalized = inventoryRows.length === 0 || inventoryRows.every((row) => row.finalized);
   const servicePayoutClosed = servicePayout?.closingStatus === "FINALIZED" || servicePayout?.closingStatus === "SKIPPED";
   const servicePayoutPreview = useMemo(() => distributeServicePayout(servicePayout), [servicePayout]);
+  const servicePayoutDisplayItems = useMemo(() => {
+    if (!servicePayout) return [];
+    const hasDocumentData = servicePayout.items.some((item) => Boolean(
+      item.financeDocumentId ||
+      item.paymentSettlementId ||
+      item.paymentTransactionId ||
+      item.contactMovementId ||
+      item.contactId ||
+      item.contactName ||
+      item.documentStatus ||
+      item.paidAmount != null ||
+      item.remainingAmount != null ||
+      item.documentCreated
+    ));
+    if (!hasDocumentData) return servicePayoutPreview;
+    return servicePayout.items.map((item) => ({
+      ...item,
+      payoutAmount: item.payoutAmount ?? (Number(item.paidAmount || 0) + Number(item.remainingAmount || 0))
+    }));
+  }, [servicePayout, servicePayoutPreview]);
+  const servicePayoutTotal = report?.servicePayoutTotal ?? Number(servicePayout?.totalServiceAmount || 0);
+  const servicePayoutPaidAmount = report?.servicePayoutPaidAmount ?? (servicePayout?.paymentStatus === "PAID" ? servicePayoutTotal : 0);
+  const servicePayoutRemainingAmount = report?.servicePayoutRemainingAmount ?? Math.max(0, servicePayoutTotal - servicePayoutPaidAmount);
+  const servicePayoutOpenDocumentCount = report?.servicePayoutOpenDocumentCount ?? servicePayoutDisplayItems.filter((item) => {
+    if (!item.financeDocumentId) return false;
+    const status = (item.documentStatus || "").toUpperCase();
+    return status === "OPEN" || status === "PARTIALLY_SETTLED" || Number(item.remainingAmount || 0) > 0;
+  }).length;
+  const servicePayoutSettledDocumentCount = report?.servicePayoutSettledDocumentCount ?? servicePayoutDisplayItems.filter((item) => {
+    if (!item.financeDocumentId) return false;
+    const status = (item.documentStatus || "").toUpperCase();
+    return status === "SETTLED" || (Number(item.remainingAmount || 0) <= 0 && Boolean(item.paymentSettlementId || item.paymentTransactionId));
+  }).length;
+  const collectedRevenueAmount = report?.collectedRevenueAmount ?? report?.actualTotalRevenue ?? 0;
+  const openReceivableAmount = report?.openReceivableAmount ?? Math.max(0, Number(report?.grossTicketPotential || 0) - Number(collectedRevenueAmount || 0));
+  const totalAccruedRevenueAmount = report?.totalAccruedRevenueAmount ?? report?.actualTotalRevenue ?? collectedRevenueAmount;
+  const paidCostAmount = report?.paidCostAmount ?? report?.actualTotalCost ?? 0;
+  const openPayableAmount = report?.openPayableAmount ?? 0;
+  const totalAccruedCostAmount = report?.totalAccruedCostAmount ?? report?.actualTotalCost ?? paidCostAmount;
+  const cashBasisProfit = report?.cashBasisProfit ?? Number(collectedRevenueAmount || 0) - Number(paidCostAmount || 0);
+  const accrualBasisProfit = report?.accrualBasisProfit ?? Number(totalAccruedRevenueAmount || 0) - Number(totalAccruedCostAmount || 0);
+  const cashProfitTone = cashBasisProfit < 0 ? "text-rose-700" : "text-emerald-700";
+  const accrualProfitTone = accrualBasisProfit < 0 ? "text-rose-700" : "text-emerald-700";
 
   const updateInventoryLocal = (rowId: number, patch: Partial<EventInventoryReconciliation>) => {
     setInventoryRows((rows) => rows.map((row) => row.id === rowId ? { ...row, ...patch } : row));
@@ -167,7 +224,7 @@ export function ClosingReportPage() {
     }
   };
 
-  const finalizeInventory = async () => {
+    const finalizeInventory = async () => {
     setLoading(true);
     setError("");
     try {
@@ -181,11 +238,19 @@ export function ClosingReportPage() {
   };
 
   const updateLocal = (costId: number, patch: Partial<EventCostRealization>) => {
-    setCosts((rows) => rows.map((row) => {
-      if (row.id !== costId) return row;
-      const next = { ...row, ...patch };
-      return { ...next, actualTotalCost: next.verificationStatus === "NOT_INCURRED" ? 0 : Number(next.actualUnitCost || 0) * Number(next.actualQuantity || 0) };
-    }));
+    setCosts((rows) =>
+      rows.map((row) => {
+        if (row.id !== costId) return row;
+        const next = { ...row, ...patch };
+        return {
+          ...next,
+          actualTotalCost:
+            next.verificationStatus === "NOT_INCURRED"
+              ? 0
+              : Number(next.actualUnitCost || 0) * Number(next.actualQuantity || 0),
+        };
+      })
+    );
   };
 
   const saveCost = async (row: EventCostRealization) => {
@@ -202,7 +267,7 @@ export function ClosingReportPage() {
         financialCategoryId: row.paymentStatus === "PAID" ? row.financialCategoryId : null,
         contactId: row.contactId || null,
         transactionDate: row.transactionDate || today(),
-        notes: row.notes || null
+        notes: row.notes || null,
       });
       await load();
     } catch (err) {
@@ -217,7 +282,12 @@ export function ClosingReportPage() {
     setLoading(true);
     setError("");
     try {
-      await costApi.createClosingCost(id, { ...newCost, actualUnitCost: Number(newCost.actualUnitCost), actualQuantity: Number(newCost.actualQuantity), notes: newCost.notes || null });
+      await costApi.createClosingCost(id, {
+        ...newCost,
+        actualUnitCost: Number(newCost.actualUnitCost),
+        actualQuantity: Number(newCost.actualQuantity),
+        notes: newCost.notes || null,
+      });
       setNewCost({ costCategoryId: costCategories[0]?.id || 0, name: "", actualUnitCost: 0, actualQuantity: 1, notes: "" });
       await load();
     } catch (err) {
@@ -253,7 +323,7 @@ export function ClosingReportPage() {
         paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
         categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
         paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
-        notes: servicePayout.notes || null
+        notes: servicePayout.notes || null,
       });
       await load();
     } catch (err) {
@@ -276,7 +346,7 @@ export function ClosingReportPage() {
         paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
         categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
         paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
-        notes: servicePayout.notes || null
+        notes: servicePayout.notes || null,
       });
       await staffApi.finalizeClosingPayout(id);
       await load();
@@ -296,7 +366,7 @@ export function ClosingReportPage() {
         accountId: servicePayout.accountId,
         paymentMethodId: servicePayout.paymentMethodId,
         categoryId: servicePayout.categoryId,
-        paymentDate: servicePayout.paymentDate
+        paymentDate: servicePayout.paymentDate,
       });
       await load();
     } catch (err) {
@@ -325,8 +395,8 @@ export function ClosingReportPage() {
     <div className="page-stack">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">Etkinlik Kapanisi</div>
-          <h2 className="page-title">Giderleri dogrula ve etkinligi kapat</h2>
+          <div className="eyebrow">Etkinlik Kapanışı</div>
+          <h2 className="page-title">Giderleri doğrula ve etkinliği kapat</h2>
           <p className="page-subtitle">Tahmini maliyetleri koruyun, gerceklesen miktarlari teyit edin ve odenen giderleri finansa aktararak nihai kari hesaplayin.</p>
         </div>
         <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayina don</Link>
@@ -336,59 +406,59 @@ export function ClosingReportPage() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <Metric title="Tahmini maliyet" value={formatMoney(estimatedTotal)} />
-        <Metric title="Gerceklesen maliyet" value={formatMoney(actualTotalWithService)} />
-        <Metric title="Maliyet farki" value={formatMoney(actualTotalWithService - estimatedTotal)} />
+        <Metric title="Gerçekleşen maliyet" value={formatMoney(actualTotalWithService)} />
+        <Metric title="Maliyet farkı" value={formatMoney(actualTotalWithService - estimatedTotal)} />
         <Metric title="Bekleyen kalem" value={pendingCount} />
       </div>
 
       <section className="section-card">
         <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <h3 className="text-xl font-black">1. Stok ve fire dogrulamasi</h3>
-            <p className="text-sm text-slate-500">Gercek tuketimi girin. Siseli urunler tam siseye yuvarlanir ve kalan miktar otomatik fire olur.</p>
+            <h3 className="text-xl font-black">1. Stok ve fire doğrulaması</h3>
+            <p className="text-sm text-slate-500">Gerçek tüketimi girin. Siseli urunler tam siseye yuvarlanir ve kalan miktar otomatik fire olur.</p>
           </div>
           <span className={pillClass(inventoryFinalized ? "PAID" : "PENDING")}>{inventoryFinalized ? "Stok kilitlendi" : `${inventoryPendingCount} urun bekliyor`}</span>
         </div>
 
-        {inventoryRows.length === 0 ? <div className="empty-state">Bu etkinlik icin stoklu tuketim plani yok.</div> : <div className="space-y-4">
+        {inventoryRows.length === 0 ? <div className="empty-state">Bu etkinlik için stoklu tüketim planı yok.</div> : <div className="space-y-4">
           {inventoryRows.map((row) => {
             const item = inventoryItems.find((candidate) => candidate.id === row.inventoryItemId);
             const preview = closingInventoryPreview(row, item);
             return <div key={row.id} className="rounded-3xl border border-stone-200 bg-white p-5">
               <div className="mb-4 flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-                <div><div className="font-black text-slate-950">{row.itemName}</div><div className="text-sm text-slate-500">Planlanan: {row.plannedQuantity} {unitLabel(row.stockUnit)} / Daha once dusulen: {row.previouslyProcessedQuantity} {unitLabel(row.stockUnit)}</div></div>
-                <span className={pillClass(row.finalized ? "PAID" : row.status === "VERIFIED" ? "ACTIVE" : "PENDING")}>{row.finalized ? "Kilitli" : row.status === "VERIFIED" ? "Dogrulandi" : "Bekliyor"}</span>
+                <div><div className="font-black text-slate-950">{row.itemName}</div><div className="text-sm text-slate-500">Planlanan: {row.plannedQuantity} {unitLabel(row.stockUnit)} / Daha önce düşülen: {row.previouslyProcessedQuantity} {unitLabel(row.stockUnit)}</div></div>
+                <span className={pillClass(row.finalized ? "PAID" : row.status === "VERIFIED" ? "ACTIVE" : "PENDING")}>{row.finalized ? "Kilitli" : row.status === "VERIFIED" ? "Doğrulandı" : "Bekliyor"}</span>
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-                <Field label="Giris birimi"><select className="input-field" value={row.inputUnit} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { inputUnit: e.target.value as InventoryUnit })}>{compatibleClosingUnits(row.stockUnit).map((unit) => <option key={unit} value={unit}>{unitLabel(unit)}</option>)}</select></Field>
-                <Field label="Gercek tuketim"><input className="input-field" type="number" min="0" step={row.inputUnit === "BOTTLE" ? "1" : "0.0001"} value={row.actualConsumptionInput} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualConsumptionInput: Number(e.target.value) })} /></Field>
+                <Field label="Giriş birimi"><select className="input-field" value={row.inputUnit} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { inputUnit: e.target.value as InventoryUnit })}>{compatibleClosingUnits(row.stockUnit).map((unit) => <option key={unit} value={unit}>{unitLabel(unit)}</option>)}</select></Field>
+                <Field label="Gerçek tüketim"><input className="input-field" type="number" min="0" step={row.inputUnit === "BOTTLE" ? "1" : "0.0001"} value={row.actualConsumptionInput} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualConsumptionInput: Number(e.target.value) })} /></Field>
                 <Field label="Manuel fire"><input className="input-field" type="number" min="0" step={row.inputUnit === "BOTTLE" ? "1" : "0.0001"} value={row.manualWasteInput} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { manualWasteInput: Number(e.target.value) })} /></Field>
-                <Field label="Kisi sayisi"><input className="input-field" type="number" min="1" value={row.actualGuestCount} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualGuestCount: Number(e.target.value) })} /></Field>
-                <Field label="Kullanim tarihi"><input className="input-field" type="date" value={row.usageDate} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { usageDate: e.target.value })} /></Field>
-                <Field label="Durum"><select className="input-field" value={row.status} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { status: e.target.value as EventInventoryReconciliation["status"] })}><option value="PENDING">Bekliyor</option><option value="VERIFIED">Dogrulandi</option></select></Field>
-                <Field label="Stoktan dusecek"><div className="input-field font-black">{preview.deducted.toFixed(4)} {unitLabel(row.stockUnit)}</div></Field>
+                <Field label="Kişi sayısı"><input className="input-field" type="number" min="1" value={row.actualGuestCount} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { actualGuestCount: Number(e.target.value) })} /></Field>
+                <Field label="Kullanım tarihi"><input className="input-field" type="date" value={row.usageDate} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { usageDate: e.target.value })} /></Field>
+                <Field label="Durum"><select className="input-field" value={row.status} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { status: e.target.value as EventInventoryReconciliation["status"] })}><option value="PENDING">Bekliyor</option><option value="VERIFIED">Doğrulandı</option></select></Field>
+                <Field label="Stoktan düşecek"><div className="input-field font-black">{preview.deducted.toFixed(4)} {unitLabel(row.stockUnit)}</div></Field>
                 <Field label="Otomatik fire"><div className="input-field font-black">{preview.autoWasteMl.toFixed(2)} ml</div></Field>
                 <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={row.notes ?? ""} disabled={row.finalized} onChange={(e) => updateInventoryLocal(row.id, { notes: e.target.value })} /></label>
               </div>
               <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3"><MiniValue label="Stok maliyeti" value={formatMoney(preview.deducted * Number(row.unitCost || 0))} /><MiniValue label="Mevcut stok" value={`${item?.currentQuantity ?? "-"} ${unitLabel(row.stockUnit)}`} /><MiniValue label="Net stok hareketi" value={`${(preview.deducted - Number(row.previouslyProcessedQuantity || 0)).toFixed(4)} ${unitLabel(row.stockUnit)}`} /></div>
-              {!row.finalized && <button className="btn-secondary mt-4" disabled={loading} onClick={() => saveInventoryRow(row)}>Bu urunu kaydet</button>}
+              {!row.finalized && <button className="btn-secondary mt-4" disabled={loading} onClick={() => saveInventoryRow(row)}>Bu ürünü kaydet</button>}
             </div>;
           })}
         </div>}
 
         {!inventoryFinalized && <div className="mt-6 flex flex-col gap-3 border-t border-stone-200 pt-5 md:flex-row md:items-end">
-          <Field label="Plan disi stok urunu"><select className="input-field min-w-64" value={newInventoryItemId || ""} onChange={(e) => setNewInventoryItemId(Number(e.target.value))}>{inventoryItems.filter((item) => !inventoryRows.some((row) => row.inventoryItemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-          <button className="btn-secondary" type="button" disabled={loading || !newInventoryItemId || inventoryRows.some((row) => row.inventoryItemId === newInventoryItemId)} onClick={addInventoryRow}>Urunu kapanisa ekle</button>
+          <Field label="Plan dışı stok ürünü"><select className="input-field min-w-64" value={newInventoryItemId || ""} onChange={(e) => setNewInventoryItemId(Number(e.target.value))}>{inventoryItems.filter((item) => !inventoryRows.some((row) => row.inventoryItemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+          <button className="btn-secondary" type="button" disabled={loading || !newInventoryItemId || inventoryRows.some((row) => row.inventoryItemId === newInventoryItemId)} onClick={addInventoryRow}>Ürünü kapanışa ekle</button>
         </div>}
 
-        {inventoryRows.length > 0 && <button className="btn-success mt-6 w-full" disabled={loading || inventoryFinalized || inventoryPendingCount > 0} onClick={finalizeInventory}>Stok ve fireyi onayla, stoktan dus</button>}
+        {inventoryRows.length > 0 && <button className="btn-success mt-6 w-full" disabled={loading || inventoryFinalized || inventoryPendingCount > 0} onClick={finalizeInventory}>Stok ve fireyi onayla, stoktan düş</button>}
       </section>
 
       <section className="section-card">
         <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <h3 className="text-xl font-black">2. Gider dogrulamasi</h3>
-            <p className="text-sm text-slate-500">Her kalemde gerceklesen birim fiyat, miktar, durum ve odeme bilgisini kaydedin.</p>
+            <h3 className="text-xl font-black">2. Gider doğrulaması</h3>
+            <p className="text-sm text-slate-500">Her kalemde gerçekleşen birim fiyat, miktar, durum ve ödeme bilgisini kaydedin.</p>
           </div>
           <span className={pillClass(allFinalized ? "PAID" : "PENDING")}>{allFinalized ? "Giderler kilitlendi" : `${pendingCount} kalem bekliyor`}</span>
         </div>
@@ -401,18 +471,18 @@ export function ClosingReportPage() {
                 <span className={pillClass(row.finalized ? "PAID" : row.verificationStatus === "PENDING" ? "PENDING" : "ACTIVE")}>{verificationLabel(row.verificationStatus)}</span>
               </div>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-                <Field label="Dogrulama"><select className="input-field" value={row.verificationStatus} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { verificationStatus: e.target.value as EventCostRealization["verificationStatus"] })}><option value="PENDING">Bekliyor</option><option value="CONFIRMED">Tahmin dogru</option><option value="ADJUSTED">Duzeltildi</option><option value="NOT_INCURRED">Gerceklesmedi</option></select></Field>
-                <Field label="Gercek birim fiyat"><input className="input-field" type="number" min="0" step="0.01" value={row.actualUnitCost} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualUnitCost: Number(e.target.value) })} /></Field>
-                <Field label="Gercek miktar"><input className="input-field" type="number" min="0" step="0.01" value={row.actualQuantity} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualQuantity: Number(e.target.value) })} /></Field>
-                <Field label="Gercek toplam"><div className="input-field font-black">{formatMoney(row.verificationStatus === "NOT_INCURRED" ? 0 : row.actualTotalCost)}</div></Field>
+                <Field label="Doğrulama"><select className="input-field" value={row.verificationStatus} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { verificationStatus: e.target.value as EventCostRealization["verificationStatus"] })}><option value="PENDING">Bekliyor</option><option value="CONFIRMED">Tahmin doğru</option><option value="ADJUSTED">Düzeltildi</option><option value="NOT_INCURRED">Gerçekleşmedi</option></select></Field>
+                <Field label="Gerçek birim fiyat"><input className="input-field" type="number" min="0" step="0.01" value={row.actualUnitCost} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualUnitCost: Number(e.target.value) })} /></Field>
+                <Field label="Gerçek miktar"><input className="input-field" type="number" min="0" step="0.01" value={row.actualQuantity} disabled={row.finalized || row.paymentStatus === "STOCK" || row.verificationStatus === "NOT_INCURRED"} onChange={(e) => updateLocal(row.id, { actualQuantity: Number(e.target.value) })} /></Field>
+                <Field label="Gerçek toplam"><div className="input-field font-black">{formatMoney(row.verificationStatus === "NOT_INCURRED" ? 0 : row.actualTotalCost)}</div></Field>
                 {row.verificationStatus !== "NOT_INCURRED" && <>
-                  <Field label="Odeme durumu"><select className="input-field" value={row.paymentStatus} disabled={row.finalized || row.paymentStatus === "STOCK" || Boolean(row.financialTransactionId)} onChange={(e) => updateLocal(row.id, { paymentStatus: e.target.value as EventCostRealization["paymentStatus"] })}><option value="UNPAID">Odenmedi</option><option value="PAID">Odendi</option><option value="STOCK">Stoktan karsilandi</option></select></Field>
-                  <Field label="Cari / tedarikci"><select className="input-field" value={row.contactId ?? ""} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { contactId: Number(e.target.value) || null })}><option value="">Cari yok</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></Field>
+                  <Field label="Ödeme durumu"><select className="input-field" value={row.paymentStatus} disabled={row.finalized || row.paymentStatus === "STOCK" || Boolean(row.financialTransactionId)} onChange={(e) => updateLocal(row.id, { paymentStatus: e.target.value as EventCostRealization["paymentStatus"] })}><option value="UNPAID">Ödenmedi</option><option value="PAID">Ödendi</option><option value="STOCK">Stoktan karşılandı</option></select></Field>
+                  <Field label="Cari / tedarikçi"><select className="input-field" value={row.contactId ?? ""} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { contactId: Number(e.target.value) || null })}><option value="">Cari yok</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></Field>
                   {row.paymentStatus === "PAID" && <>
                     <Field label="Hesap"><select className="input-field" value={row.accountId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { accountId: Number(e.target.value) || null })}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
-                    <Field label="Odeme yontemi"><select className="input-field" value={row.paymentMethodId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { paymentMethodId: Number(e.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
+                    <Field label="Ödeme yöntemi"><select className="input-field" value={row.paymentMethodId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { paymentMethodId: Number(e.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
                     <Field label="Finans kategorisi"><select className="input-field" value={row.financialCategoryId ?? ""} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { financialCategoryId: Number(e.target.value) || null })}>{expenseCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
-                    <Field label="Odeme tarihi"><input className="input-field" type="date" value={row.transactionDate ?? today()} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { transactionDate: e.target.value })} /></Field>
+                    <Field label="Ödeme tarihi"><input className="input-field" type="date" value={row.transactionDate ?? today()} disabled={row.finalized} onChange={(e) => updateLocal(row.id, { transactionDate: e.target.value })} /></Field>
                   </>}
                 </>}
                 <label className="block md:col-span-2 xl:col-span-4"><span className="field-label">Not</span><input className="input-field" value={row.notes ?? ""} disabled={row.finalized || row.paymentStatus === "STOCK"} onChange={(e) => updateLocal(row.id, { notes: e.target.value })} /></label>
@@ -433,7 +503,7 @@ export function ClosingReportPage() {
           </form>
         </div>}
 
-        <button className="btn-success mt-6 w-full" disabled={loading || !inventoryFinalized || allFinalized || costs.length === 0 || pendingCount > 0} onClick={finalizeCosts}>Tum giderleri onayla ve kilitle</button>
+        <button className="btn-success mt-6 w-full" disabled={loading || !inventoryFinalized || allFinalized || costs.length === 0 || pendingCount > 0} onClick={finalizeCosts}>Tüm giderleri onayla ve kilitle</button>
       </section>
 
       <section className="section-card">
@@ -448,6 +518,18 @@ export function ClosingReportPage() {
         </div>
 
         {!servicePayout ? <div className="empty-state">Servis hakedişi bilgisi yüklenemedi.</div> : <>
+          <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+            Servis hakedişleri kesinleştir edildiğinde personel carilerine borç belgesi olarak açılır. Ödeme yapıldıkça bu belgeler kapanır.
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+            <MiniValue label="Toplam hakediş" value={formatMoney(servicePayoutTotal)} />
+            <MiniValue label="Ödenen" value={formatMoney(servicePayoutPaidAmount)} />
+            <MiniValue label="Kalan" value={formatMoney(servicePayoutRemainingAmount)} />
+            <MiniValue label="Açık belge" value={servicePayoutOpenDocumentCount} />
+            <MiniValue label="Kapanan belge" value={servicePayoutSettledDocumentCount} />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             <Field label="Toplam servis tutarı"><input className="input-field" type="number" min="0" step="0.01" value={servicePayout.totalServiceAmount} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, totalServiceAmount: Number(event.target.value) })} /></Field>
             <Field label="Hakediş tarihi"><input className="input-field" type="date" value={servicePayout.payoutDate} disabled={servicePayoutClosed} onChange={(event) => setServicePayout({ ...servicePayout, payoutDate: event.target.value })} /></Field>
@@ -462,24 +544,53 @@ export function ClosingReportPage() {
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-            <MiniValue label="Hak sahibi" value={servicePayoutPreview.length} />
+            <MiniValue label="Hak sahibi" value={servicePayoutDisplayItems.length} />
             <MiniValue label="Toplam puan" value={Number(servicePayout.totalPoints || 0).toFixed(2)} />
             <MiniValue label="Puan başı" value={formatMoney(servicePayout.totalPoints > 0 ? servicePayout.totalServiceAmount / servicePayout.totalPoints : 0)} />
           </div>
 
           <div className="mt-5 space-y-2">
-            {servicePayoutPreview.length === 0 ? <div className="empty-state">Servis puanı bulunan etkinlik personeli yok.</div> : servicePayoutPreview.map((item) => (
-              <div key={item.employeeId} className="grid grid-cols-[1fr_auto_auto] items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3">
-                <span className="font-bold text-slate-950">{item.employeeName}</span>
-                <span className="text-sm text-slate-500">{item.points} puan</span>
-                <span className="font-black text-slate-950">{formatMoney(item.payoutAmount)}</span>
-              </div>
-            ))}
+            {servicePayoutDisplayItems.length === 0 ? <div className="empty-state">Servis puanı bulunan etkinlik personeli yok.</div> : servicePayoutDisplayItems.map((item) => {
+              const entitlement = Number(item.payoutAmount || 0);
+              const paidAmount = Number(item.paidAmount ?? (item.paymentSettlementId ? entitlement : 0) ?? 0);
+              const remainingAmount = Number(item.remainingAmount ?? Math.max(0, entitlement - paidAmount));
+              const hasDocument = Boolean(item.financeDocumentId);
+              const statusLabel = item.documentStatus || (hasDocument ? "Belge" : "Eski kayıt");
+              return (
+                <div key={`${item.employeeId}-${item.contactMovementId ?? item.financeDocumentId ?? item.points}`} className="rounded-2xl border border-stone-200 bg-white px-4 py-4">
+                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+                    <div>
+                      <div className="font-bold text-slate-950">{item.employeeName}</div>
+                      <div className="mt-1 text-sm text-slate-500">
+                        {item.contactName ? `Cari: ${item.contactName}` : "Cari bağlantısı yok"}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-slate-700">{hasDocument ? "Belge olusturuldu" : "Eski kayit"}</span>
+                        {item.paymentSettlementId ? <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">Ödeme işlendi</span> : null}
+                        {remainingAmount > 0 ? <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">Kalan ödeme var</span> : null}
+                        <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-700">{statusLabel}</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-right md:min-w-72">
+                      <MiniValue label="Hakediş" value={formatMoney(entitlement)} />
+                      <MiniValue label="Puan" value={Number(item.points || 0).toFixed(2)} />
+                      <MiniValue label="Ödenen" value={formatMoney(paidAmount)} />
+                      <MiniValue label="Kalan" value={formatMoney(remainingAmount)} />
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs text-slate-500">
+                    {item.contactMovementId ? `Hareket no: ${item.contactMovementId}` : "Hareket bilgisi yok"}
+                    {item.financeDocumentId ? ` • Belge no: ${item.financeDocumentId}` : ""}
+                    {item.paymentTransactionId ? ` • Finans hareketi: ${item.paymentTransactionId}` : ""}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {!servicePayoutClosed && <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-2">
             <button className="btn-secondary" disabled={loading} onClick={saveServicePayout}>Taslağı kaydet</button>
-            <button className="btn-success" disabled={loading || !allFinalized || (servicePayout.totalServiceAmount > 0 && (servicePayoutPreview.length === 0 || !servicePayout.categoryId || (servicePayout.paymentStatus === "PAID" && (!servicePayout.accountId || !servicePayout.paymentDate))))} onClick={finalizeServicePayout}>{servicePayout.totalServiceAmount > 0 ? "Hakedişi dağıt ve kilitle" : "Servis yok, adımı tamamla"}</button>
+            <button className="btn-success" disabled={loading || !allFinalized || (servicePayout.totalServiceAmount > 0 && (servicePayoutDisplayItems.length === 0 || !servicePayout.categoryId || (servicePayout.paymentStatus === "PAID" && (!servicePayout.accountId || !servicePayout.paymentDate))))} onClick={finalizeServicePayout}>{servicePayout.totalServiceAmount > 0 ? "Hakedişi dağıt ve kilitle" : "Servis yok, adımı tamamla"}</button>
           </div>}
 
           {servicePayout.closingStatus === "FINALIZED" && servicePayout.paymentStatus === "UNPAID" && <div className="mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-5">
@@ -505,7 +616,47 @@ export function ClosingReportPage() {
       </section>
 
       {report && <>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-4"><Metric title="Gercek kisi" value={report.actualGuestCount} /><Metric title="Tahsil edilen" value={formatMoney(report.collectedPaymentAmount)} /><Metric title="Kalan tahsilat" value={formatMoney(report.remainingReceivableAmount)} /><Metric title="Gerceklesen kar" value={formatMoney(report.actualProfit)} /></div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <Metric title="Gerçek kişi" value={report.actualGuestCount} />
+          <Metric title="Tahsil edilen" value={formatMoney(collectedRevenueAmount)} />
+          <Metric title="Kalan tahsilat" value={formatMoney(openReceivableAmount)} />
+          <Metric title="Gerçekleşen kâr" value={formatMoney(report.actualProfit)} />
+        </div>
+        <section className="section-card">
+          <div className="mb-4 rounded-3xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+            Nakit durumu yalnızca tahsil edilen ve ödenen kalemleri gösterir. Tahakkuk durumu ise açık alacak ve borçları da dikkate alır.
+          </div>
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <div className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Nakit Durumu</div>
+              <div className="mt-4 space-y-3">
+                <MiniStat label="Tahsil edilen gelir" value={formatMoney(collectedRevenueAmount)} />
+                <MiniStat label="Ödenen gider" value={formatMoney(paidCostAmount)} />
+                <MiniStat label="Nakit sonuç" value={formatMoney(cashBasisProfit)} tone={cashProfitTone} />
+              </div>
+            </div>
+            <div className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Tahakkuk Durumu</div>
+              <div className="mt-4 space-y-3">
+                <MiniStat label="Toplam gelir" value={formatMoney(totalAccruedRevenueAmount)} />
+                <MiniStat label="Toplam gider" value={formatMoney(totalAccruedCostAmount)} />
+                <MiniStat label="Tahakkuk sonucu" value={formatMoney(accrualBasisProfit)} tone={accrualProfitTone} />
+              </div>
+            </div>
+            <div className="rounded-3xl border border-stone-200 bg-white p-5">
+              <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Açık Kalemler</div>
+              <div className="mt-4 space-y-3">
+                <MiniStat label="Açık alacak" value={formatMoney(openReceivableAmount)} />
+                <MiniStat label="Açık borç" value={formatMoney(openPayableAmount)} />
+                <div className="rounded-2xl bg-stone-50 px-4 py-3 text-sm text-slate-600">
+                  {openReceivableAmount > 0 ? "Tahsil edilecek alacak var." : "Açık alacak yok."}
+                  <br />
+                  {openPayableAmount > 0 ? "Ödenecek borç var." : "Açık borç yok."}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
         <section className="section-card"><h3 className="mb-4 text-xl font-black">Tahmin ve gerceklesen</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Kalem</th><th>Tahmini</th><th>Gerceklesen</th><th>Fark</th></tr></thead><tbody><tr><td>Gelir</td><td>{formatMoney(report.estimatedTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue - report.estimatedTotalRevenue)}</td></tr><tr><td>Maliyet</td><td>{formatMoney(report.estimatedTotalCost)}</td><td>{formatMoney(report.actualTotalCost)}</td><td>{formatMoney(report.actualTotalCost - report.estimatedTotalCost)}</td></tr><tr><td>Kar</td><td>{formatMoney(report.estimatedProfit)}</td><td>{formatMoney(report.actualProfit)}</td><td>{formatMoney(report.profitDifference)}</td></tr></tbody></table></div></section>
       </>}
     </div>
@@ -521,14 +672,23 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function verificationLabel(status: EventCostRealization["verificationStatus"]) {
-  if (status === "CONFIRMED") return "Tahmin dogru";
-  if (status === "ADJUSTED") return "Duzeltildi";
-  if (status === "NOT_INCURRED") return "Gerceklesmedi";
+  if (status === "CONFIRMED") return "Tahmin doğru";
+  if (status === "ADJUSTED") return "Düzeltildi";
+  if (status === "NOT_INCURRED") return "Gerçekleşmedi";
   return "Bekliyor";
 }
 
 function MiniValue({ label, value }: { label: string; value: string | number }) {
   return <div className="rounded-2xl bg-stone-50 px-4 py-3"><div className="text-xs font-bold uppercase text-slate-500">{label}</div><div className="mt-1 font-black text-slate-950">{value}</div></div>;
+}
+
+function MiniStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-2xl bg-stone-50 px-4 py-3">
+      <div className="text-xs font-bold uppercase text-slate-500">{label}</div>
+      <div className={`mt-1 font-black ${tone || "text-slate-950"}`}>{value}</div>
+    </div>
+  );
 }
 
 function compatibleClosingUnits(stockUnit: InventoryUnit): InventoryUnit[] {

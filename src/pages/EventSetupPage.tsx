@@ -55,8 +55,8 @@ const setupSteps = [
   { key: "basics", title: "Temel bilgiler", hint: "Tarih, mekan ve katilim" },
   { key: "revenue", title: "Gelir ve kapora", hint: "Is modeli ve tahsilat kurali" },
   { key: "team", title: "Ekip", hint: "Bu etkinlikte kimlerin calisacagini sec" },
-  { key: "consumption", title: "Tuketim", hint: "Planlanan stok kullanimi ve fire" },
-  { key: "costs", title: "Maliyetler", hint: "Tum giderleri kontrol edip kilitle" },
+  { key: "consumption", title: "Tüketim", hint: "Planlanan stok kullanımı ve fire" },
+  { key: "costs", title: "Maliyetler", hint: "Tüm giderleri kontrol edip kilitle" },
   { key: "pricing", title: "Fiyat", hint: "Sistem onerisi ve nihai karar" },
   { key: "review", title: "Son kontrol", hint: "Eksikleri gor ve kurulumu bitir" }
 ] as const;
@@ -390,7 +390,7 @@ export function EventSetupPage() {
         <div>
           <div className="eyebrow">Etkinlik Kurulumu</div>
           <h2 className="page-title">{event.title}</h2>
-          <p className="page-subtitle">Etkinligi tek akisla tamamlayin: maliyet, ekip, tuketim ve fiyat ayni kurulum ekraninda.</p>
+          <p className="page-subtitle">Etkinliği tek akışla tamamlayın: maliyet, ekip, tüketim ve fiyat aynı kurulum ekranında.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link to={`/events/${id}`} className="btn-secondary">Detay</Link>
@@ -403,8 +403,8 @@ export function EventSetupPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-6">
         <Metric title="Durum" value={statusLabel(event.status)} />
         <Metric title="Kurulum" value={`%${event.setupCompletionRate || 0}`} />
-        <Metric title="Maliyet" value={formatMoney(costSummary?.totalEstimatedCost)} />
-        <Metric title="Planli ekip" value={event.teamAssignedCount || 0} />
+            <Metric title="Maliyet" value={formatMoney(costSummary?.totalEstimatedCost)} />
+            <Metric title="Planlı ekip" value={event.teamAssignedCount || 0} />
         <Metric title="Ekip maliyeti" value={formatMoney(totalAssignmentCost)} />
         <Metric title="Nihai fiyat" value={formatMoney(event.finalTicketPrice)} />
       </div>
@@ -429,18 +429,18 @@ export function EventSetupPage() {
         <section className="section-card">
           <div className="mb-5">
             <h3 className="text-xl font-black">Temel etkinlik bilgileri</h3>
-            <p className="text-sm text-slate-500">Operasyonun geri kalani kisi sayisi, tarih ve kapasite bilgilerini kullanir.</p>
+            <p className="text-sm text-slate-500">Operasyonun geri kalanı kişi sayısı, tarih ve kapasite bilgilerini kullanır.</p>
           </div>
           <form onSubmit={(e) => saveEventInfo(e, "revenue")} className="form-grid">
-            <Field label="Etkinlik adi"><input className="input-field" value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} required /></Field>
+            <Field label="Etkinlik adı"><input className="input-field" value={eventForm.title} onChange={(e) => setEventForm({ ...eventForm, title: e.target.value })} required /></Field>
             <Field label="Tarih"><input className="input-field" type="date" value={eventForm.eventDate} onChange={(e) => setEventForm({ ...eventForm, eventDate: e.target.value })} required /></Field>
-            <Field label="Baslangic"><input className="input-field" type="time" value={eventForm.startTime ?? ""} onChange={(e) => setEventForm({ ...eventForm, startTime: e.target.value })} /></Field>
-            <Field label="Bitis"><input className="input-field" type="time" value={eventForm.endTime ?? ""} onChange={(e) => setEventForm({ ...eventForm, endTime: e.target.value })} /></Field>
-            <Field label="Mekan"><input className="input-field" value={eventForm.venueName} onChange={(e) => setEventForm({ ...eventForm, venueName: e.target.value })} required /></Field>
+            <Field label="Başlangıç"><input className="input-field" type="time" value={eventForm.startTime ?? ""} onChange={(e) => setEventForm({ ...eventForm, startTime: e.target.value })} /></Field>
+            <Field label="Bitiş"><input className="input-field" type="time" value={eventForm.endTime ?? ""} onChange={(e) => setEventForm({ ...eventForm, endTime: e.target.value })} /></Field>
+            <Field label="Mekân"><input className="input-field" value={eventForm.venueName} onChange={(e) => setEventForm({ ...eventForm, venueName: e.target.value })} required /></Field>
             <Field label="Kapasite"><input className="input-field" type="number" min="1" value={eventForm.maxCapacity} onChange={(e) => setEventForm({ ...eventForm, maxCapacity: Number(e.target.value) })} required /></Field>
-            <Field label="Beklenen kisi"><input className="input-field" type="number" min="1" max={eventForm.maxCapacity} value={eventForm.expectedGuestCount} onChange={(e) => setEventForm({ ...eventForm, expectedGuestCount: Number(e.target.value) })} required /></Field>
-            <label className="block xl:col-span-4"><span className="field-label">Aciklama</span><textarea className="input-field min-h-24" value={eventForm.description ?? ""} onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })} /></label>
-            <button className="btn-primary xl:col-span-4" disabled={saving}>Kaydet ve gelir modeline gec</button>
+            <Field label="Beklenen kişi"><input className="input-field" type="number" min="1" max={eventForm.maxCapacity} value={eventForm.expectedGuestCount} onChange={(e) => setEventForm({ ...eventForm, expectedGuestCount: Number(e.target.value) })} required /></Field>
+            <label className="block xl:col-span-4"><span className="field-label">Açıklama</span><textarea className="input-field min-h-24" value={eventForm.description ?? ""} onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })} /></label>
+            <button className="btn-primary xl:col-span-4" disabled={saving}>Kaydet ve gelir modeline geç</button>
           </form>
         </section>
       )}
@@ -448,28 +448,28 @@ export function EventSetupPage() {
       {activeStep === "revenue" && eventForm && (
         <section className="section-card">
           <div className="mb-5">
-            <h3 className="text-xl font-black">Gelir modeli ve rezervasyon kurali</h3>
-            <p className="text-sm text-slate-500">Kapali organizasyonda anlasma bedeli, biletli etkinlikte kisi basi kapora kullanilir.</p>
+            <h3 className="text-xl font-black">Gelir modeli ve rezervasyon kuralı</h3>
+            <p className="text-sm text-slate-500">Kapalı organizasyonda anlaşma bedeli, biletli etkinlikte kişi başı kapora kullanılır.</p>
           </div>
           <form onSubmit={(e) => saveEventInfo(e, "team")} className="form-grid">
             <Field label="Gelir modeli">
               <select className="input-field" value={eventForm.revenueModel} onChange={(e) => setEventForm({ ...eventForm, revenueModel: e.target.value as EventRevenueModel })}>
-                <option value="CLOSED_ORGANIZATION">Kapali organizasyon</option>
+                <option value="CLOSED_ORGANIZATION">Kapalı organizasyon</option>
                 <option value="TICKETED_EVENT">Biletli etkinlik</option>
                 <option value="HYBRID">Karma etkinlik</option>
               </select>
             </Field>
-            <Field label="Ana muhatap"><select className="input-field" value={eventForm.primaryContactId ?? ""} onChange={(e) => setEventForm({ ...eventForm, primaryContactId: Number(e.target.value) || null })}><option value="">Yok / genel satis</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></Field>
-            <Field label="Hedef kar (%)"><input className="input-field" type="number" min="0" step="0.01" value={eventForm.targetProfitMargin} onChange={(e) => setEventForm({ ...eventForm, targetProfitMargin: Number(e.target.value) })} required /></Field>
-            {eventForm.revenueModel !== "TICKETED_EVENT" && <Field label="Anlasma bedeli"><input className="input-field" type="number" min="0" step="0.01" value={eventForm.agreedRevenue ?? 0} onChange={(e) => setEventForm({ ...eventForm, agreedRevenue: Number(e.target.value) })} required /></Field>}
+            <Field label="Ana muhatap"><select className="input-field" value={eventForm.primaryContactId ?? ""} onChange={(e) => setEventForm({ ...eventForm, primaryContactId: Number(e.target.value) || null })}><option value="">Yok / genel satış</option>{contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></Field>
+            <Field label="Hedef kâr (%)"><input className="input-field" type="number" min="0" step="0.01" value={eventForm.targetProfitMargin} onChange={(e) => setEventForm({ ...eventForm, targetProfitMargin: Number(e.target.value) })} required /></Field>
+            {eventForm.revenueModel !== "TICKETED_EVENT" && <Field label="Anlaşma bedeli"><input className="input-field" type="number" min="0" step="0.01" value={eventForm.agreedRevenue ?? 0} onChange={(e) => setEventForm({ ...eventForm, agreedRevenue: Number(e.target.value) })} required /></Field>}
             {eventForm.revenueModel !== "CLOSED_ORGANIZATION" && <>
               <Field label="Hedef bilet adedi"><input className="input-field" type="number" min="0" value={eventForm.targetTicketCount ?? eventForm.expectedGuestCount} onChange={(e) => setEventForm({ ...eventForm, targetTicketCount: Number(e.target.value) })} /></Field>
               <Field label="Davetiye"><input className="input-field" type="number" min="0" value={eventForm.complimentaryGuestCount ?? 0} onChange={(e) => setEventForm({ ...eventForm, complimentaryGuestCount: Number(e.target.value) })} /></Field>
               <Field label="Sponsor hedefi"><input className="input-field" type="number" min="0" step="0.01" value={eventForm.sponsorRevenueTarget ?? 0} onChange={(e) => setEventForm({ ...eventForm, sponsorRevenueTarget: Number(e.target.value) })} /></Field>
             </>}
             <label className="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white px-4 py-3 text-sm font-bold text-slate-700"><input type="checkbox" checked={eventForm.depositRequired} onChange={(e) => setEventForm({ ...eventForm, depositRequired: e.target.checked })} /> Kapora zorunlu</label>
-            <Field label={eventForm.revenueModel === "CLOSED_ORGANIZATION" ? "Organizasyon kaporasi" : "Kisi basi minimum kapora"}><input className="input-field" type="number" min="0" step="0.01" value={eventForm.minimumDepositAmount ?? 0} onChange={(e) => setEventForm({ ...eventForm, minimumDepositAmount: Number(e.target.value) })} disabled={!eventForm.depositRequired} required={eventForm.depositRequired} /></Field>
-            <button className="btn-primary xl:col-span-4" disabled={saving}>Kaydet ve ekip secimine gec</button>
+            <Field label={eventForm.revenueModel === "CLOSED_ORGANIZATION" ? "Organizasyon kaporası" : "Kişi başı minimum kapora"}><input className="input-field" type="number" min="0" step="0.01" value={eventForm.minimumDepositAmount ?? 0} onChange={(e) => setEventForm({ ...eventForm, minimumDepositAmount: Number(e.target.value) })} disabled={!eventForm.depositRequired} required={eventForm.depositRequired} /></Field>
+            <button className="btn-primary xl:col-span-4" disabled={saving}>Kaydet ve ekip seçimine geç</button>
           </form>
         </section>
       )}
@@ -479,8 +479,8 @@ export function EventSetupPage() {
           <section className="section-card">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h3 className="text-xl font-black">Maliyet girisi</h3>
-                <p className="text-sm text-slate-500">Etkinlik olusurken ana gider kalemlerini buradan ekleyin.</p>
+                <h3 className="text-xl font-black">Maliyet girişi</h3>
+                <p className="text-sm text-slate-500">Etkinlik oluştururken ana gider kalemlerini buradan ekleyin.</p>
               </div>
               <button className="btn-secondary" disabled={saving || event.costFinalized} onClick={finalizeCosts}>
                 {event.costFinalized ? "Maliyet kilitlendi" : "Maliyeti tamamla"}
@@ -496,7 +496,7 @@ export function EventSetupPage() {
               <Field label="Hesap tipi">
                 <select className="input-field" value={costForm.calculationType} onChange={(e) => setCostForm({ ...costForm, calculationType: e.target.value as CostRequest["calculationType"] })}>
                   <option value="FIXED">Sabit</option>
-                  <option value="PER_PERSON">Kisi basi</option>
+                  <option value="PER_PERSON">Kişi başı</option>
                   <option value="PER_STAFF">Personel basi</option>
                   <option value="PER_UNIT">Birim bazli</option>
                   <option value="MANUAL">Manuel</option>
@@ -504,8 +504,8 @@ export function EventSetupPage() {
               </Field>
               <Field label="Birim maliyet"><input className="input-field" type="number" step="0.01" value={costForm.unitCost} onChange={(e) => setCostForm({ ...costForm, unitCost: Number(e.target.value) })} required /></Field>
               <Field label="Adet / miktar"><input className="input-field" type="number" step="0.01" value={costForm.quantity} onChange={(e) => setCostForm({ ...costForm, quantity: Number(e.target.value) })} required /></Field>
-              <Field label="Aciklama"><input className="input-field" value={costForm.description ?? ""} onChange={(e) => setCostForm({ ...costForm, description: e.target.value })} /></Field>
-              <button className="btn-primary w-full" disabled={saving || event.costFinalized}>Maliyet kaydi ekle</button>
+              <Field label="Açıklama"><input className="input-field" value={costForm.description ?? ""} onChange={(e) => setCostForm({ ...costForm, description: e.target.value })} /></Field>
+              <button className="btn-primary w-full" disabled={saving || event.costFinalized}>Maliyet kaydı ekle</button>
             </form>
           </section>
 
@@ -517,7 +517,7 @@ export function EventSetupPage() {
               </div>
               <div className="text-sm font-bold text-slate-700">Toplam: {formatMoney(costSummary?.totalEstimatedCost)}</div>
             </div>
-            {costs.length === 0 ? <div className="empty-state">Henuz maliyet kaydi yok.</div> : <div className="space-y-3">{costs.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.name}</div><div className="text-sm text-slate-500">{row.description || row.calculationType}</div></div><div className="text-right"><div className="font-black">{formatMoney(row.totalCost)}</div><div className="text-xs text-slate-500">{row.quantity} x {formatMoney(row.unitCost)}</div></div></div></div>)}</div>}
+            {costs.length === 0 ? <div className="empty-state">Henüz maliyet kaydı yok.</div> : <div className="space-y-3">{costs.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.name}</div><div className="text-sm text-slate-500">{row.description || row.calculationType}</div></div><div className="text-right"><div className="font-black">{formatMoney(row.totalCost)}</div><div className="text-xs text-slate-500">{row.quantity} x {formatMoney(row.unitCost)}</div></div></div></div>)}</div>}
           </section>
         </div>
       )}
@@ -564,7 +564,7 @@ export function EventSetupPage() {
               <Metric title="Toplam puan" value={totalAssignmentPoints} />
               <Metric title="Gerceklesen hak edis" value={formatMoney(linkedPayoutAmount)} />
             </div>
-            {assignments.length > 0 && <p className="mt-4 text-sm text-slate-500">Kayitli ekip bilgisi yuklenmistir. Degisiklik yaptiginizda yeniden kaydetmeniz yeterli.</p>}
+            {assignments.length > 0 && <p className="mt-4 text-sm text-slate-500">Kayıtlı ekip bilgisi yüklenmiştir. Değişiklik yaptığınızda yeniden kaydetmeniz yeterli.</p>}
           </section>
         </div>
       )}
@@ -574,11 +574,11 @@ export function EventSetupPage() {
           <section className="section-card">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h3 className="text-xl font-black">Tuketim plani</h3>
-                <p className="text-sm text-slate-500">Kisi basi tuketim hedefini stok biriminden bagimsiz secin, sistemi cevirsin.</p>
+                <h3 className="text-xl font-black">Tüketim planı</h3>
+                <p className="text-sm text-slate-500">Kişi başı tüketim hedefini stok biriminden bağımsız seçin, sistemi çevirsin.</p>
               </div>
               <button className="btn-secondary" disabled={saving || event.consumptionFinalized} onClick={finalizeConsumption}>
-                {event.consumptionFinalized ? "Tuketim kilitlendi" : "Tuketimi tamamla"}
+                {event.consumptionFinalized ? "Tüketim kilitlendi" : "Tüketimi tamamla"}
               </button>
             </div>
             <form onSubmit={saveConsumption} className="space-y-3">
@@ -596,7 +596,7 @@ export function EventSetupPage() {
                 </select>
               </Field>
               <Field label="Kategori"><input className="input-field" value={consumptionForm.category} onChange={(e) => setConsumptionForm({ ...consumptionForm, category: e.target.value })} /></Field>
-              <Field label="Kisi basi tuketim"><input className="input-field" type="number" step="0.0001" value={consumptionForm.estimatedConsumptionPerPerson} onChange={(e) => setConsumptionForm({ ...consumptionForm, estimatedConsumptionPerPerson: Number(e.target.value) })} required /></Field>
+              <Field label="Kişi başı tüketim"><input className="input-field" type="number" step="0.0001" value={consumptionForm.estimatedConsumptionPerPerson} onChange={(e) => setConsumptionForm({ ...consumptionForm, estimatedConsumptionPerPerson: Number(e.target.value) })} required /></Field>
               <Field label="Olcu birimi">
                 <select className="input-field" value={consumptionForm.inputUnit} onChange={(e) => setConsumptionForm({ ...consumptionForm, inputUnit: e.target.value as InventoryUnit })}>
                   {consumptionInputUnits.map((unit) => <option key={unit} value={unit}>{unitLabel(unit)}</option>)}
@@ -606,17 +606,17 @@ export function EventSetupPage() {
               <Field label="Fire yuzdesi"><input className="input-field" type="number" step="0.01" value={consumptionForm.wastePercentage} onChange={(e) => setConsumptionForm({ ...consumptionForm, wastePercentage: Number(e.target.value) })} required /></Field>
               <Field label="Not"><input className="input-field" value={consumptionForm.notes ?? ""} onChange={(e) => setConsumptionForm({ ...consumptionForm, notes: e.target.value })} /></Field>
               <div className="rounded-2xl bg-stone-50 p-4">
-                <div className="field-label">Kisi basi donusen miktar</div>
+                <div className="field-label">Kişi başı dönüşen miktar</div>
                 <div className="mt-1 text-lg font-black">{consumptionPerPersonConverted.toFixed(4)} {selectedConsumptionItem ? unitLabel(selectedConsumptionItem.unit) : ""}</div>
                 <div className="mt-2 text-sm text-slate-500">Toplam gerekli: {consumptionRequiredPreview.toFixed(2)} {selectedConsumptionItem ? unitLabel(selectedConsumptionItem.unit) : ""}</div>
               </div>
-              <button className="btn-primary w-full" disabled={saving || event.consumptionFinalized}>Tuketim kalemi ekle</button>
+              <button className="btn-primary w-full" disabled={saving || event.consumptionFinalized}>Tüketim kalemi ekle</button>
             </form>
           </section>
 
           <section className="section-card">
             <h3 className="mb-4 text-xl font-black">Planlanan tuketim kalemleri</h3>
-            {consumptionPlans.length === 0 ? <div className="empty-state">Henuz tuketim plani yok.</div> : <div className="space-y-3">{consumptionPlans.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.productName}</div><div className="text-sm text-slate-500">{row.estimatedConsumptionPerPerson} {unitLabel(row.inputUnit)} / {row.expectedGuestCount} kisi / %{row.wastePercentage} fire</div></div><div className="text-right"><div className="font-black">{formatMoney(row.totalCost)}</div><div className="text-xs text-slate-500">{row.requiredQuantity} {row.stockUnit ? unitLabel(row.stockUnit) : ""} gerekli miktar</div></div></div></div>)}</div>}
+            {consumptionPlans.length === 0 ? <div className="empty-state">Henüz tüketim planı yok.</div> : <div className="space-y-3">{consumptionPlans.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.productName}</div><div className="text-sm text-slate-500">{row.estimatedConsumptionPerPerson} {unitLabel(row.inputUnit)} / {row.expectedGuestCount} kişi / %{row.wastePercentage} fire</div></div><div className="text-right"><div className="font-black">{formatMoney(row.totalCost)}</div><div className="text-xs text-slate-500">{row.requiredQuantity} {row.stockUnit ? unitLabel(row.stockUnit) : ""} gerekli miktar</div></div></div></div>)}</div>}
             <div className="mt-5 rounded-2xl bg-stone-50 p-4">
               <div className="field-label">Toplam tuketim maliyeti</div>
               <div className="mt-1 text-2xl font-black">{formatMoney(linkedConsumptionCost)}</div>
@@ -629,14 +629,14 @@ export function EventSetupPage() {
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_420px]">
           <section className="section-card">
             <div className="mb-4">
-              <h3 className="text-xl font-black">{event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlasma ve karlilik kontrolu" : "Fiyat onerisi"}</h3>
-              <p className="text-sm text-slate-500">{event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlasma bedelini toplam maliyet ve hedef kar ile karsilastirin." : "Maliyetler ve hedef kar oranina gore sistem fiyat onerir. Isterseniz kendi fiyatinizi de girebilirsiniz."}</p>
+              <h3 className="text-xl font-black">{event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlaşma ve kârlılık kontrolü" : "Fiyat önerisi"}</h3>
+              <p className="text-sm text-slate-500">{event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlaşma bedelini toplam maliyet ve hedef kâr ile karşılaştırın." : "Maliyetler ve hedef kâr oranına göre sistem fiyat önerir. İsterseniz kendi fiyatınızı da girebilirsiniz."}</p>
             </div>
             {(!event.costFinalized || !event.consumptionFinalized) && <p className="error-box">Fiyat onerisi icin once ekip, maliyet ve tuketim adimlarini tamamlayin.</p>}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Metric title="Hedef kar" value={`%${event.targetProfitMargin}`} />
               <Metric title="Toplam maliyet" value={formatMoney(costSummary?.totalEstimatedCost)} />
-              <Metric title={event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlasma bedeli" : "Son oneri"} value={formatMoney(event.revenueModel === "CLOSED_ORGANIZATION" ? event.agreedRevenue : event.suggestedTicketPrice)} />
+              <Metric title={event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlaşma bedeli" : "Son öneri"} value={formatMoney(event.revenueModel === "CLOSED_ORGANIZATION" ? event.agreedRevenue : event.suggestedTicketPrice)} />
             </div>
             {event.revenueModel === "CLOSED_ORGANIZATION" ? (
               <div className="mt-5 rounded-3xl bg-amber-50 p-5">
@@ -650,10 +650,10 @@ export function EventSetupPage() {
               <div className="mt-4 flex flex-wrap gap-3">
                 <button onClick={createSuggestion} className="btn-primary" disabled={saving || !event.costFinalized || !event.consumptionFinalized}>Fiyat onerisi uret</button>
               </div>
-              {latestSuggestion && <div className="mt-4 rounded-3xl bg-amber-50 p-5"><div className="field-label">Son hesap</div><div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-3"><Metric title="Maliyet" value={formatMoney(latestSuggestion.totalEstimatedCost)} /><Metric title="Hedef gelir" value={formatMoney(latestSuggestion.targetRevenue)} /><Metric title="Oneri" value={formatMoney(latestSuggestion.suggestedTicketPrice)} /></div></div>}
+              {latestSuggestion && <div className="mt-4 rounded-3xl bg-amber-50 p-5"><div className="field-label">Son hesap</div><div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-3"><Metric title="Maliyet" value={formatMoney(latestSuggestion.totalEstimatedCost)} /><Metric title="Hedef gelir" value={formatMoney(latestSuggestion.targetRevenue)} /><Metric title="Öneri" value={formatMoney(latestSuggestion.suggestedTicketPrice)} /></div></div>}
               <div className="mt-5">
-                <h4 className="mb-3 text-lg font-black">Oneri gecmisi</h4>
-                {suggestions.length === 0 ? <div className="empty-state">Henuz fiyat onerisi olusturulmadi.</div> : <div className="space-y-3">{suggestions.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.createdAt}</div><div className="text-sm text-slate-500">{row.expectedGuestCount} kisi / hedef gelir {formatMoney(row.targetRevenue)}</div></div><div className="font-black">{formatMoney(row.suggestedTicketPrice)}</div></div></div>)}</div>}
+                <h4 className="mb-3 text-lg font-black">Öneri geçmişi</h4>
+                {suggestions.length === 0 ? <div className="empty-state">Henüz fiyat önerisi oluşturulmadı.</div> : <div className="space-y-3">{suggestions.map((row) => <div key={row.id} className="rounded-2xl border border-stone-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><div className="font-black text-slate-950">{row.createdAt}</div><div className="text-sm text-slate-500">{row.expectedGuestCount} kişi / hedef gelir {formatMoney(row.targetRevenue)}</div></div><div className="font-black">{formatMoney(row.suggestedTicketPrice)}</div></div></div>)}</div>}
               </div>
             </>}
           </section>
@@ -661,7 +661,7 @@ export function EventSetupPage() {
           <section className="section-card">
             <h3 className="mb-4 text-xl font-black">Nihai karar</h3>
             {event.revenueModel === "CLOSED_ORGANIZATION" ? (
-              <button className="btn-success w-full" onClick={finalizeClosedPricing} disabled={saving || !event.costFinalized || !event.consumptionFinalized || Number(event.agreedRevenue || 0) <= 0}>Anlasma bedelini onayla</button>
+              <button className="btn-success w-full" onClick={finalizeClosedPricing} disabled={saving || !event.costFinalized || !event.consumptionFinalized || Number(event.agreedRevenue || 0) <= 0}>Anlaşma bedelini onayla</button>
             ) : (
               <form onSubmit={saveFinalPrice} className="space-y-3">
                 <Field label="Nihai bilet fiyati">
@@ -673,10 +673,10 @@ export function EventSetupPage() {
             <div className="mt-4 rounded-2xl bg-stone-50 p-4">
               <div className="field-label">Kurulum durumu</div>
               <div className="mt-2 space-y-2 text-sm text-slate-700">
-                <div className="flex items-center justify-between"><span>Ekip tamamlandi</span><span className={pillClass(event.teamConfigured ? "PAID" : "PENDING")}>{event.teamConfigured ? "Hazir" : "Eksik"}</span></div>
-                <div className="flex items-center justify-between"><span>Maliyet tamamlandi</span><span className={pillClass(event.costFinalized ? "PAID" : "PENDING")}>{event.costFinalized ? "Hazir" : "Eksik"}</span></div>
-                <div className="flex items-center justify-between"><span>Tuketim tamamlandi</span><span className={pillClass(event.consumptionFinalized ? "PAID" : "PENDING")}>{event.consumptionFinalized ? "Hazir" : "Eksik"}</span></div>
-                <div className="flex items-center justify-between"><span>Fiyat karari</span><span className={pillClass(event.pricingFinalized ? "PAID" : "PENDING")}>{event.pricingFinalized ? "Hazir" : "Eksik"}</span></div>
+                <div className="flex items-center justify-between"><span>Ekip tamamlandı</span><span className={pillClass(event.teamConfigured ? "PAID" : "PENDING")}>{event.teamConfigured ? "Hazır" : "Eksik"}</span></div>
+                <div className="flex items-center justify-between"><span>Maliyet tamamlandı</span><span className={pillClass(event.costFinalized ? "PAID" : "PENDING")}>{event.costFinalized ? "Hazır" : "Eksik"}</span></div>
+                <div className="flex items-center justify-between"><span>Tüketim tamamlandı</span><span className={pillClass(event.consumptionFinalized ? "PAID" : "PENDING")}>{event.consumptionFinalized ? "Hazır" : "Eksik"}</span></div>
+                <div className="flex items-center justify-between"><span>Fiyat kararı</span><span className={pillClass(event.pricingFinalized ? "PAID" : "PENDING")}>{event.pricingFinalized ? "Hazır" : "Eksik"}</span></div>
               </div>
             </div>
           </section>
@@ -687,18 +687,18 @@ export function EventSetupPage() {
         <section className="section-card">
           <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
             <div>
-              <h3 className="text-2xl font-black">Kurulum son kontrolu</h3>
-              <p className="text-sm text-slate-500">Etkinlik operasyona ve rezervasyona acilmadan once zorunlu alanlari kontrol edin.</p>
+              <h3 className="text-2xl font-black">Kurulum son kontrolü</h3>
+              <p className="text-sm text-slate-500">Etkinlik operasyona ve rezervasyona açılmadan önce zorunlu alanları kontrol edin.</p>
             </div>
-            <span className={pillClass(event.reservationReady ? "PAID" : "PENDING")}>{event.reservationReady ? "Operasyona hazir" : "Eksik adim var"}</span>
+            <span className={pillClass(event.reservationReady ? "PAID" : "PENDING")}>{event.reservationReady ? "Operasyona hazır" : "Eksik adım var"}</span>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
             <ReviewItem title="Temel bilgiler" detail={`${event.eventDate} / ${event.venueName}`} done={Boolean(event.title && event.eventDate && event.venueName)} onClick={() => setActiveStep("basics")} />
-            <ReviewItem title="Gelir ve kapora" detail={event.revenueModel === "CLOSED_ORGANIZATION" ? `Anlasma: ${formatMoney(event.agreedRevenue)}` : `Hedef kar: %${event.targetProfitMargin}`} done={event.revenueModel !== "CLOSED_ORGANIZATION" || Number(event.agreedRevenue || 0) > 0} onClick={() => setActiveStep("revenue")} />
+            <ReviewItem title="Gelir ve kapora" detail={event.revenueModel === "CLOSED_ORGANIZATION" ? `Anlaşma: ${formatMoney(event.agreedRevenue)}` : `Hedef kâr: %${event.targetProfitMargin}`} done={event.revenueModel !== "CLOSED_ORGANIZATION" || Number(event.agreedRevenue || 0) > 0} onClick={() => setActiveStep("revenue")} />
             <ReviewItem title="Etkinlik ekibi" detail={`${event.teamAssignedCount || 0} personel`} done={event.teamConfigured} onClick={() => setActiveStep("team")} />
-            <ReviewItem title="Tuketim ve fire" detail={`${consumptionPlans.length} plan kalemi`} done={event.consumptionFinalized} onClick={() => setActiveStep("consumption")} />
+            <ReviewItem title="Tüketim ve fire" detail={`${consumptionPlans.length} plan kalemi`} done={event.consumptionFinalized} onClick={() => setActiveStep("consumption")} />
             <ReviewItem title="Maliyetler" detail={formatMoney(costSummary?.totalEstimatedCost)} done={event.costFinalized} onClick={() => setActiveStep("costs")} />
-            <ReviewItem title={event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlasma onayi" : "Nihai fiyat"} detail={event.revenueModel === "CLOSED_ORGANIZATION" ? formatMoney(event.agreedRevenue) : formatMoney(event.finalTicketPrice)} done={event.pricingFinalized} onClick={() => setActiveStep("pricing")} />
+            <ReviewItem title={event.revenueModel === "CLOSED_ORGANIZATION" ? "Anlaşma onayı" : "Nihai fiyat"} detail={event.revenueModel === "CLOSED_ORGANIZATION" ? formatMoney(event.agreedRevenue) : formatMoney(event.finalTicketPrice)} done={event.pricingFinalized} onClick={() => setActiveStep("pricing")} />
           </div>
           <div className="mt-6 flex flex-wrap gap-3">
             <button className="btn-primary" disabled={!event.reservationReady} onClick={() => navigate(`/events/${id}`)}>Etkinlik operasyonuna gec</button>
@@ -719,7 +719,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ReviewItem({ title, detail, done, onClick }: { title: string; detail: string; done: boolean; onClick: () => void }) {
-  return <button type="button" onClick={onClick} className="rounded-3xl border border-stone-200 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center justify-between gap-3"><strong>{title}</strong><span className={pillClass(done ? "PAID" : "PENDING")}>{done ? "Hazir" : "Eksik"}</span></div><div className="mt-2 text-sm text-slate-500">{detail}</div></button>;
+  return <button type="button" onClick={onClick} className="rounded-3xl border border-stone-200 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-center justify-between gap-3"><strong>{title}</strong><span className={pillClass(done ? "PAID" : "PENDING")}>{done ? "Hazır" : "Eksik"}</span></div><div className="mt-2 text-sm text-slate-500">{detail}</div></button>;
 }
 
 function normalizeEventPayload(form: EventCreateRequest): EventCreateRequest {

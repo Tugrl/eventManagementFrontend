@@ -17,7 +17,6 @@ import { FinanceSettingsPage } from "./pages/FinanceSettingsPage";
 import { FinanceReportsPage } from "./pages/FinanceReportsPage";
 import { FinanceTransactionsPage } from "./pages/FinanceTransactionsPage";
 import { CompanyExpensesPage } from "./pages/CompanyExpensesPage";
-import { OperationsReportPage } from "./pages/OperationsReportPage";
 import { ContactsPage } from "./pages/ContactsPage";
 import { StaffPage } from "./pages/StaffPage";
 import { InventoryPage } from "./pages/InventoryPage";
@@ -90,7 +89,7 @@ export default function App() {
         <Route path="/finance" element={<FinanceTransactionsPage />} />
         <Route path="/reports" element={<FinanceReportsPage />} />
         <Route path="/finance-reports" element={<FinanceReportsPage />} />
-        <Route path="/operations-report" element={<OperationsReportPage />} />
+        <Route path="/operations-report" element={<Navigate to="/finance-reports" replace />} />
         <Route path="/contacts" element={<ContactsPage />} />
         <Route path="/staff" element={<StaffPage />} />
         <Route path="/staff/inventory" element={<InventoryPage />} />

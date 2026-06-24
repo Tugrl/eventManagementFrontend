@@ -4,7 +4,7 @@ import type { ApiResponse } from "../types/api";
 import { resolveApiError } from "../types/api";
 import type { InventoryItem, InventoryItemRequest, InventoryMovement, InventoryMovementRequest, InventoryMovementType, InventoryUnit } from "../types/inventory";
 import { formatMoney } from "../utils";
-import { TeamStockTabs } from "../components/staff/TeamStockTabs";
+
 
 const today = () => new Date().toISOString().slice(0, 10);
 const unitLabels: Record<InventoryUnit, string> = { BOTTLE: "Şişe", MILLILITER: "Mililitre", GRAM: "Gram", PIECE: "Adet", LITER: "Litre", KILOGRAM: "Kilogram" };
@@ -94,7 +94,7 @@ export function InventoryPage() {
 
   return (
     <div className="page-stack">
-      <TeamStockTabs />
+      
 
       <div className="page-heading">
         <div>
