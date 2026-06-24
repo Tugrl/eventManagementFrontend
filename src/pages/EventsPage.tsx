@@ -9,7 +9,7 @@ import type { Contact } from "../types/contact";
 import { formatMoney, pillClass, statusLabel } from "../utils";
 
 const revenueModels: { value: EventRevenueModel; label: string; hint: string }[] = [
-  { value: "CLOSED_ORGANIZATION", label: "Kapali organizasyon", hint: "Dugun, nisan, kurumsal yemek" },
+  { value: "CLOSED_ORGANIZATION", label: "Kapalı organizasyon", hint: "Düğün, nişan, kurumsal yemek" },
   { value: "TICKETED_EVENT", label: "Biletli etkinlik", hint: "Tiyatro, konser, stand-up" },
   { value: "HYBRID", label: "Karma etkinlik", hint: "Sabit bedel + bilet/sponsor" }
 ];
@@ -126,7 +126,7 @@ export function EventsPage() {
   };
 
   const remove = async (event: EventItem) => {
-    if (!window.confirm(`${event.title} arsivlensin mi?`)) return;
+    if (!window.confirm(`${event.title} arşivlensin mi?`)) return;
     setError("");
     try {
       await eventApi.remove(event.id);
@@ -243,7 +243,7 @@ export function EventsPage() {
                     <td>{event.expectedGuestCount}/{event.maxCapacity}</td>
                     <td>{formatMoney(event.targetRevenueAmount ?? event.suggestedTicketPrice ?? event.agreedRevenue)}</td>
                     <td><span className={pillClass(event.status)}>{statusLabel(event.status)}</span></td>
-                    <td><div className="flex flex-wrap gap-2"><Link className="btn-primary !px-3 !py-2" to={`/events/${event.id}/setup`}>Kurulum</Link><Link className="btn-secondary !px-3 !py-2" to={`/events/${event.id}`}>Detay</Link><button className="btn-secondary !px-3 !py-2" onClick={() => startEdit(event)}>Duzenle</button>{event.status === "ON_SALE" && <button className="btn-success !px-3 !py-2" onClick={() => updateStatus(event, "COMPLETED")}>Tamamlandi</button>}{event.status === "COMPLETED" && <Link className="btn-primary !px-3 !py-2" to={`/events/${event.id}/closing-report`}>Rapor</Link>}{event.status !== "COMPLETED" && event.status !== "CANCELLED" && <button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => updateStatus(event, "CANCELLED")}>Iptal et</button>}<button className="rounded-2xl bg-stone-100 px-3 py-2 text-sm font-bold text-slate-700" onClick={() => remove(event)}>Arsivle</button></div></td>
+                    <td><div className="flex flex-wrap gap-2"><Link className="btn-primary !px-3 !py-2" to={`/events/${event.id}/setup`}>Kurulum</Link><Link className="btn-secondary !px-3 !py-2" to={`/events/${event.id}`}>Detay</Link><button className="btn-secondary !px-3 !py-2" onClick={() => startEdit(event)}>Düzenle</button>{event.status === "ON_SALE" && <button className="btn-success !px-3 !py-2" onClick={() => updateStatus(event, "COMPLETED")}>Tamamlandı</button>}{event.status === "COMPLETED" && <Link className="btn-primary !px-3 !py-2" to={`/events/${event.id}/closing-report`}>Rapor</Link>}{event.status !== "COMPLETED" && event.status !== "CANCELLED" && <button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => updateStatus(event, "CANCELLED")}>İptal et</button>}<button className="rounded-2xl bg-stone-100 px-3 py-2 text-sm font-bold text-slate-700" onClick={() => remove(event)}>Arşivle</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -306,10 +306,10 @@ function EventSection({
                 <div className="flex flex-wrap gap-2">
                   <Link className="btn-primary !px-3 !py-2" to={`/events/${event.id}/setup`}>Kurulum</Link>
                   <Link className="btn-secondary !px-3 !py-2" to={`/events/${event.id}`}>Detay</Link>
-                  <button className="btn-secondary !px-3 !py-2" onClick={() => onEdit(event)}>Duzenle</button>
+                  <button className="btn-secondary !px-3 !py-2" onClick={() => onEdit(event)}>Düzenle</button>
                   {event.status === "ON_SALE" && <button className="btn-success !px-3 !py-2" onClick={() => onStatus(event, "COMPLETED")}>Tamamla</button>}
-                  {event.status !== "COMPLETED" && event.status !== "CANCELLED" && <button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => onStatus(event, "CANCELLED")}>Iptal et</button>}
-                  <button className="rounded-2xl bg-stone-100 px-3 py-2 text-sm font-bold text-slate-700" onClick={() => onRemove(event)}>Arsivle</button>
+                  {event.status !== "COMPLETED" && event.status !== "CANCELLED" && <button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => onStatus(event, "CANCELLED")}>İptal et</button>}
+                  <button className="rounded-2xl bg-stone-100 px-3 py-2 text-sm font-bold text-slate-700" onClick={() => onRemove(event)}>Arşivle</button>
                 </div>
               </div>
             </div>

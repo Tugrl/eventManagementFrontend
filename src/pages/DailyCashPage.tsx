@@ -19,9 +19,10 @@ import type {
   FinancialTransactionRequest,
   FinancialTransactionType,
   PaymentMethod,
-  RevenueChannel
+  RevenueChannel,
 } from "../types/finance";
 import { formatMoney, pillClass, statusLabel } from "../utils";
+import { Modal } from "../components/ui/Modal";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -34,8 +35,9 @@ const initialTransactionForm: FinancialTransactionRequest = {
   paymentMethodId: null,
   revenueChannelId: null,
   eventId: null,
+  contactId: null,
   guestCount: null,
-  description: ""
+  description: "",
 };
 
 const initialCloseForm: DailyCashCloseRequest = {
@@ -44,11 +46,14 @@ const initialCloseForm: DailyCashCloseRequest = {
   managementCashIn: 0,
   actualCash: 0,
   managementCashOut: 0,
-  notes: ""
+  notes: "",
 };
+
+type DailyTab = "events" | "reservations" | "transactions" | "closing";
 
 export function DailyCashPage() {
   const [date, setDate] = useState(today());
+
   const [summary, setSummary] = useState<DailyCashSummary | null>(null);
   const [cashReport, setCashReport] = useState<DailyCashReport | null>(null);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);
@@ -59,80 +64,132 @@ export function DailyCashPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [reservations, setReservations] = useState<ReservationItem[]>([]);
+
   const [form, setForm] = useState<FinancialTransactionRequest>(initialTransactionForm);
   const [closeForm, setCloseForm] = useState<DailyCashCloseRequest>(initialCloseForm);
+
+  const [activeTab, setActiveTab] = useState<DailyTab>("events");
+  const [transactionModalOpen, setTransactionModalOpen] = useState(false);
+  const [closingModalOpen, setClosingModalOpen] = useState(false);
+
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const selectedType = form.transactionType;
-  const categoryMap = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((category) => [category.id, category])),
+    [categories]
+  );
+
   const filteredCategories = useMemo(
     () => categories.filter((category) => String(category.categoryType) === selectedType),
     [categories, selectedType]
   );
-  const reservationDeposits = useMemo(
-    () => transactions.filter((row) => row.operationSource === "RESERVATION_PAYMENT"),
-    [transactions]
-  );
-  const companyExpenses = useMemo(
-    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "GENERAL_EXPENSE"),
-    [categoryMap, transactions]
-  );
-  const fixedStaffTransactions = useMemo(
-    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "FIXED_STAFF"),
-    [categoryMap, transactions]
-  );
-  const extraStaffTransactions = useMemo(
-    () => transactions.filter((row) => categoryMap.get(row.categoryId)?.operationGroup === "EXTRA_STAFF"),
-    [categoryMap, transactions]
-  );
-  const inventoryConsumptionTransactions = useMemo(
-    () => transactions.filter((row) => row.operationSource === "INVENTORY_USAGE" || categoryMap.get(row.categoryId)?.operationGroup === "INVENTORY_CONSUMPTION"),
-    [categoryMap, transactions]
-  );
-  const inventoryWasteTransactions = useMemo(
-    () => transactions.filter((row) => row.operationSource === "INVENTORY_WASTE" || categoryMap.get(row.categoryId)?.operationGroup === "INVENTORY_WASTE"),
-    [categoryMap, transactions]
-  );
-  const contactCollections = useMemo(
-    () => transactions.filter((row) => row.operationSource === "CONTACT_COLLECTION"),
-    [transactions]
-  );
-  const contactPayments = useMemo(
-    () => transactions.filter((row) => row.operationSource === "CONTACT_PAYMENT"),
-    [transactions]
-  );
+
   const todayEvents = useMemo(
-    () => events
-      .filter((event) => event.eventDate === date)
-      .sort((a, b) => `${a.startTime || "99:99"}${a.title}`.localeCompare(`${b.startTime || "99:99"}${b.title}`)),
+    () =>
+      events
+        .filter((event) => event.eventDate === date)
+        .sort((a, b) =>
+          `${a.startTime || "99:99"}${a.title}`.localeCompare(`${b.startTime || "99:99"}${b.title}`)
+        ),
     [date, events]
   );
+
   const todayReservations = useMemo(
-    () => reservations
-      .filter((item) => item.eventDate === date)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    () =>
+      reservations
+        .filter((item) => item.eventDate === date)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [date, reservations]
   );
+
   const todayActiveReservations = useMemo(
     () => todayReservations.filter((item) => item.reservationStatus === "ACTIVE"),
     [todayReservations]
   );
+
   const todayPendingReservations = useMemo(
     () => todayActiveReservations.filter((item) => item.depositStatus !== "PAID"),
     [todayActiveReservations]
   );
-  const operationBlocks = useMemo(() => [
-    { title: "Rezervasyon kaporalari", amount: reservationDeposits.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${reservationDeposits.length} hareket` },
-    { title: "Genel giderler", amount: companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${companyExpenses.length} hareket` },
-    { title: "Sabit personel", amount: fixedStaffTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${fixedStaffTransactions.length} hareket` },
-    { title: "Ek personel", amount: extraStaffTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${extraStaffTransactions.length} hareket` },
-    { title: "Stok tuketim", amount: inventoryConsumptionTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${inventoryConsumptionTransactions.length} hareket` },
-    { title: "Stok fire", amount: inventoryWasteTransactions.reduce((sum, row) => sum + Number(row.amount || 0), 0), hint: `${inventoryWasteTransactions.length} hareket` }
-  ], [companyExpenses, extraStaffTransactions, fixedStaffTransactions, inventoryConsumptionTransactions, inventoryWasteTransactions, reservationDeposits]);
+
+  const reservationDeposits = useMemo(
+    () => transactions.filter((row) => row.operationSource === "RESERVATION_PAYMENT"),
+    [transactions]
+  );
+
+  const companyExpenses = useMemo(
+    () =>
+      transactions.filter(
+        (row) => categoryMap.get(row.categoryId)?.operationGroup === "GENERAL_EXPENSE"
+      ),
+    [categoryMap, transactions]
+  );
+
+  const staffExpenses = useMemo(
+    () =>
+      transactions.filter((row) => {
+        const group = categoryMap.get(row.categoryId)?.operationGroup;
+        return group === "FIXED_STAFF" || group === "EXTRA_STAFF";
+      }),
+    [categoryMap, transactions]
+  );
+
+  const inventoryExpenses = useMemo(
+    () =>
+      transactions.filter((row) => {
+        const group = categoryMap.get(row.categoryId)?.operationGroup;
+        return (
+          row.operationSource === "INVENTORY_USAGE" ||
+          row.operationSource === "INVENTORY_WASTE" ||
+          group === "INVENTORY_CONSUMPTION" ||
+          group === "INVENTORY_WASTE"
+        );
+      }),
+    [categoryMap, transactions]
+  );
+
+  const criticalFinanceBlocks = useMemo(
+    () => [
+      {
+        title: "Alınan Kapora",
+        amount: reservationDeposits.reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        hint: `${reservationDeposits.length} hareket`,
+      },
+      {
+        title: "Genel Gider",
+        amount: companyExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        hint: `${companyExpenses.length} hareket`,
+      },
+      {
+        title: "Personel Gideri",
+        amount: staffExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        hint: `${staffExpenses.length} hareket`,
+      },
+      {
+        title: "Stok Gideri",
+        amount: inventoryExpenses.reduce((sum, row) => sum + Number(row.amount || 0), 0),
+        hint: `${inventoryExpenses.length} hareket`,
+      },
+    ],
+    [reservationDeposits, companyExpenses, staffExpenses, inventoryExpenses]
+  );
 
   const load = async (targetDate = date) => {
-    const [summaryRes, transactionRes, cashReportRes, accountRes, paymentRes, categoryRes, channelRes, eventRes, contactRes, reservationRes] = await Promise.all([
+    const [
+      summaryRes,
+      transactionRes,
+      cashReportRes,
+      accountRes,
+      paymentRes,
+      categoryRes,
+      channelRes,
+      eventRes,
+      contactRes,
+      reservationRes,
+    ] = await Promise.all([
       financeApi.dailySummary(targetDate),
       financeApi.transactions(targetDate, targetDate),
       financeApi.cashReports(targetDate, targetDate),
@@ -142,8 +199,9 @@ export function DailyCashPage() {
       financeApi.revenueChannels(),
       eventApi.list(),
       contactApi.list(),
-      reservationApi.listAll()
+      reservationApi.listAll(),
     ]);
+
     const summaryData = (summaryRes.data as ApiResponse<DailyCashSummary>).data;
     const transactionRows = (transactionRes.data as ApiResponse<FinancialTransaction[]>).data;
     const cashReportRows = (cashReportRes.data as ApiResponse<DailyCashReport[]>).data;
@@ -167,15 +225,21 @@ export function DailyCashPage() {
     setReservations(reservationRows);
 
     const firstCategory = categoryRows.find((category) => category.categoryType === form.transactionType);
+    const cashMethod = paymentRows.find((item) => item.methodType === "CASH");
+
     setForm((prev) => ({
       ...prev,
       transactionDate: targetDate,
       categoryId: prev.categoryId || firstCategory?.id || 0,
       accountId: prev.accountId ?? accountRows[0]?.id ?? null,
-      paymentMethodId: prev.paymentMethodId ?? paymentRows.find((item) => item.methodType === "CASH")?.id ?? paymentRows[0]?.id ?? null,
-      revenueChannelId: prev.revenueChannelId ?? channelRows[0]?.id ?? null
+      paymentMethodId: prev.paymentMethodId ?? cashMethod?.id ?? paymentRows[0]?.id ?? null,
+      revenueChannelId: prev.revenueChannelId ?? channelRows[0]?.id ?? null,
     }));
-    setCloseForm((prev) => ({ ...prev, reportDate: targetDate }));
+
+    setCloseForm((prev) => ({
+      ...prev,
+      reportDate: targetDate,
+    }));
   };
 
   useEffect(() => {
@@ -184,45 +248,64 @@ export function DailyCashPage() {
 
   useEffect(() => {
     if (filteredCategories.length === 0) return;
+
     if (!filteredCategories.some((category) => category.id === form.categoryId)) {
-      setForm((prev) => ({ ...prev, categoryId: filteredCategories[0].id }));
+      setForm((prev) => ({
+        ...prev,
+        categoryId: filteredCategories[0].id,
+      }));
     }
   }, [filteredCategories, form.categoryId]);
 
   const setType = (type: FinancialTransactionType) => {
     const firstCategory = categories.find((category) => String(category.categoryType) === type);
+
     setForm((prev) => ({
       ...prev,
       transactionType: type,
       categoryId: firstCategory?.id || 0,
-      revenueChannelId: type === "INCOME" ? prev.revenueChannelId ?? channels[0]?.id ?? null : null
+      revenueChannelId: type === "INCOME" ? prev.revenueChannelId ?? channels[0]?.id ?? null : null,
     }));
+  };
+
+  const openTransactionModal = (type: FinancialTransactionType) => {
+    setType(type);
+    setTransactionModalOpen(true);
   };
 
   const submitTransaction = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
+
     try {
       await financeApi.createTransaction({
         ...form,
+        transactionDate: date,
         amount: Number(form.amount),
         guestCount: form.guestCount ? Number(form.guestCount) : null,
         revenueChannelId: form.transactionType === "INCOME" ? form.revenueChannelId : null,
         eventId: form.eventId || null,
         contactId: form.contactId || null,
-        description: form.description || null
+        description: form.description || null,
       });
+
       const type = form.transactionType;
+
       setForm({
         ...initialTransactionForm,
         transactionType: type,
         transactionDate: date,
         accountId: accounts[0]?.id ?? null,
-        paymentMethodId: paymentMethods.find((item) => item.methodType === "CASH")?.id ?? paymentMethods[0]?.id ?? null,
+        paymentMethodId:
+          paymentMethods.find((item) => item.methodType === "CASH")?.id ??
+          paymentMethods[0]?.id ??
+          null,
         categoryId: categories.find((category) => category.categoryType === type)?.id ?? 0,
-        revenueChannelId: type === "INCOME" ? channels[0]?.id ?? null : null
+        revenueChannelId: type === "INCOME" ? channels[0]?.id ?? null : null,
       });
+
+      setTransactionModalOpen(false);
       await load(date);
     } catch (err) {
       setError(resolveApiError(err));
@@ -235,6 +318,7 @@ export function DailyCashPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
+
     try {
       await financeApi.closeDailyCash({
         ...closeForm,
@@ -243,8 +327,10 @@ export function DailyCashPage() {
         managementCashIn: Number(closeForm.managementCashIn || 0),
         actualCash: Number(closeForm.actualCash || 0),
         managementCashOut: Number(closeForm.managementCashOut || 0),
-        notes: closeForm.notes || null
+        notes: closeForm.notes || null,
       });
+
+      setClosingModalOpen(false);
       await load(date);
     } catch (err) {
       setError(resolveApiError(err));
@@ -256,7 +342,9 @@ export function DailyCashPage() {
   const voidTransaction = async (row: FinancialTransaction) => {
     const reason = window.prompt(`${row.description || row.categoryName || "Hareket"} iptal nedeni`);
     if (!reason) return;
+
     setError("");
+
     try {
       await financeApi.voidTransaction(row.id, reason);
       await load(date);
@@ -268,8 +356,10 @@ export function DailyCashPage() {
   const reopenDay = async () => {
     if (!cashReport) return;
     if (!window.confirm(`${cashReport.reportDate} tarihli gün tekrar açılsın mı?`)) return;
+
     setLoading(true);
     setError("");
+
     try {
       await financeApi.reopenDailyCash(cashReport.id);
       await load(date);
@@ -280,358 +370,650 @@ export function DailyCashPage() {
     }
   };
 
+  const expected = expectedCash(summary, closeForm);
+
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">Bugün</div>
-          <h2 className="page-title">Günlük operasyon merkezi</h2>
-          <p className="page-subtitle">Gelir, gider, personel, stok ve kapanış akışını tek yerden yönetin.</p>
+    <div className="space-y-6">
+      <div className="rounded-3xl bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.3em] text-orange-500">
+              Günlük Operasyon
+            </p>
+            <h1 className="mt-2 text-3xl font-black text-slate-950">Bugün</h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Etkinlik, rezervasyon, kasa ve kapanış işlemlerini tek yerden yönetin.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <Field label="Tarih">
+              <input
+                className="input"
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </Field>
+
+            <button
+              type="button"
+              onClick={() => setClosingModalOpen(true)}
+              className="rounded-2xl bg-emerald-700 px-5 py-3 text-sm font-black text-white hover:bg-emerald-800"
+            >
+              Gün Sonu Kapat
+            </button>
+          </div>
         </div>
-        <label className="block min-w-52">
-          <span className="field-label">Tarih</span>
-          <input className="input-field" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
+
+        {error && (
+          <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+            {error}
+          </div>
+        )}
       </div>
 
-      {error && <p className="error-box">{error}</p>}
-
       {summary && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <Metric title="Toplam gelir" value={formatMoney(summary.totalIncome)} />
-          <Metric title="Toplam gider" value={formatMoney(summary.totalExpense)} />
-          <Metric title="Nakit gelir" value={formatMoney(summary.cashIncome)} />
-          <Metric title="Kart / banka" value={formatMoney(summary.cardIncome + summary.bankIncome)} />
-          <Metric title="Net" value={formatMoney(summary.netTotal)} />
-        </div>
+        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          <Metric title="Günlük Ciro" value={formatMoney(summary.totalIncome)} />
+          <Metric title="Günlük Harcama" value={formatMoney(summary.totalExpense)} />
+          <Metric
+  title="Net Sonuç"
+  value={formatMoney(Number(summary.totalIncome || 0) - Number(summary.totalExpense || 0))}
+/>
+          <Metric title="Nakit Kasa" value={formatMoney(summary.cashIncome - summary.cashExpense)} />
+          <Metric
+            title="Kapanış"
+            value={summary.closed ? "Kapandı" : "Açık"}
+            tone={summary.closed ? "success" : "warning"}
+          />
+        </section>
       )}
 
-      <section className="section-card">
-        <div className="mb-4">
-          <h3 className="text-xl font-black">Bugünün mekan akışı</h3>
-          <p className="text-sm text-slate-500">Etkinlik, rezervasyon ve kapora tarafını muhasebe akışıyla birlikte aynı yerden görün.</p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Metric title="Bugünkü etkinlik" value={todayEvents.length} />
-          <Metric title="Aktif rezervasyon" value={todayActiveReservations.length} />
-          <Metric title="Bekleyen kapora" value={todayPendingReservations.length} />
-          <Metric title="Rezervasyon kişi" value={todayActiveReservations.reduce((sum, item) => sum + item.guestCount, 0)} />
-        </div>
-      </section>
-
-      <section className="section-card">
-        <div className="mb-4">
-          <h3 className="text-xl font-black">Gunluk muhasebe bloklari</h3>
-          <p className="text-sm text-slate-500">Kapora, genel gider, personel ve stok maliyetleri gunluk operasyon diliyle ayrildi.</p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {operationBlocks.map((block) => (
-            <div key={block.title} className="rounded-3xl border border-stone-200 bg-white p-4">
-              <div className="font-black text-slate-950">{block.title}</div>
-              <div className="mt-2 text-2xl font-black text-slate-950">{formatMoney(block.amount)}</div>
-              <div className="mt-1 text-xs text-slate-500">{block.hint}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="section-card">
-        <div className="mb-4">
-          <h3 className="text-xl font-black">Bugünün operasyon akışı</h3>
-          <p className="text-sm text-slate-500">Gün içinde en sık kullanılacak alanlara buradan hızlı geçin.</p>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <QuickLink to="/reservations" title="Rezervasyonlar" hint="Kapora, tahsilat ve rezervasyon listesi" />
-          <QuickLink to="/company-expenses" title="Genel giderler" hint="Etkinliğe bağlı olmayan şirket giderleri" />
-          <QuickLink to="/staff" title="Personel" hint="Sabit ekip, ek personel ve servis puanları" />
-          <QuickLink to="/staff/inventory" title="Stok" hint="Ürünler, güncel miktarlar ve stok hareketleri" />
-          <QuickLink to="/contacts" title="Cari hareketler" hint="Tahsilat ve ödemeleri bağlayın" />
-          <QuickLink to="/reports" title="Raporlar" hint="Gün sonu, toplamlar ve karlılık" />
-        </div>
-      </section>
-
-      <section className="section-card">
-        <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <section className="rounded-3xl bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h3 className="text-xl font-black">Hızlı finans hareketi</h3>
-            <p className="text-sm text-slate-500">Gelir veya gider kaydını günlük kasaya ekleyin.</p>
+            <h2 className="text-lg font-black text-slate-950">Hızlı İşlemler</h2>
+            <p className="text-sm text-slate-500">
+              Gün içinde en sık yapılan işlemleri buradan başlatın.
+            </p>
           </div>
-          <div className="flex rounded-2xl border border-stone-200 bg-white p-1">
-            <button type="button" className={toggleClass(selectedType === "INCOME")} onClick={() => setType("INCOME")}>Gelir</button>
-            <button type="button" className={toggleClass(selectedType === "EXPENSE")} onClick={() => setType("EXPENSE")}>Gider</button>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <QuickAction label="Rezervasyon Al" to="/reservations" />
+            <QuickAction label="Gelir Ekle" to="/finance" />
+            <QuickAction label="Gider Ekle" to="/finance" />
+            <QuickAction label="Etkinlik Aç" to="/events" />
+            <QuickAction label="Raporlar" to="/reports" />
           </div>
         </div>
-        <form onSubmit={submitTransaction} className="form-grid">
-          <Field label="Tutar">
-            <input className="input-field" type="number" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })} required />
-          </Field>
-          <Field label="Kategori">
-            <select className="input-field" value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: Number(e.target.value) })} required>
-              {filteredCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
-          </Field>
-          {selectedType === "INCOME" && (
-            <Field label="Gelir kanalı">
-              <select className="input-field" value={form.revenueChannelId ?? ""} onChange={(e) => setForm({ ...form, revenueChannelId: Number(e.target.value) || null })}>
-                {channels.map((channel) => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-              </select>
-            </Field>
-          )}
-          <Field label="Ödeme yöntemi">
-            <select className="input-field" value={form.paymentMethodId ?? ""} onChange={(e) => setForm({ ...form, paymentMethodId: Number(e.target.value) || null })}>
-              {paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Hesap">
-            <select className="input-field" value={form.accountId ?? ""} onChange={(e) => setForm({ ...form, accountId: Number(e.target.value) || null })}>
-              {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Etkinlik">
-            <select className="input-field" value={form.eventId ?? ""} onChange={(e) => setForm({ ...form, eventId: Number(e.target.value) || null })}>
-              <option value="">Bağlama</option>
-              {events.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}
-            </select>
-          </Field>
-          <Field label="Cari">
-            <select className="input-field" value={form.contactId ?? ""} onChange={(e) => setForm({ ...form, contactId: Number(e.target.value) || null })}>
-              <option value="">Bağlama</option>
-              {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Kişi sayısı">
-            <input className="input-field" type="number" value={form.guestCount ?? ""} onChange={(e) => setForm({ ...form, guestCount: e.target.value ? Number(e.target.value) : null })} />
-          </Field>
-          <Field label="Açıklama">
-            <input className="input-field" value={form.description ?? ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
-          <button disabled={loading || summary?.closed} className="btn-primary xl:col-span-4">
-            {summary?.closed ? "Bu gün kapatıldı" : loading ? "Kaydediliyor..." : selectedType === "INCOME" ? "Gelir ekle" : "Gider ekle"}
-          </button>
-        </form>
       </section>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <section className="section-card">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-xl font-black">Bugünkü etkinlik planı</h3>
-              <p className="text-sm text-slate-500">Bugün sahada takip edilecek etkinlikler ve rezervasyon yoğunluğu.</p>
-            </div>
-            <Link to="/events" className="btn-secondary">Tüm etkinlikler</Link>
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <SmallInfo
+          title="Bugünkü Etkinlik"
+          value={todayEvents.length}
+          hint={`${todayEvents.reduce((sum, item) => sum + Number(item.expectedGuestCount || 0), 0)} beklenen misafir`}
+        />
+        <SmallInfo
+          title="Rezervasyon"
+          value={todayActiveReservations.length}
+          hint={`${todayPendingReservations.length} kapora bekliyor`}
+        />
+        {criticalFinanceBlocks.map((block) => (
+          <SmallInfo
+            key={block.title}
+            title={block.title}
+            value={formatMoney(block.amount)}
+            hint={block.hint}
+          />
+        ))}
+      </section>
+
+      <section className="rounded-3xl bg-white p-5 shadow-sm">
+        <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h2 className="text-lg font-black text-slate-950">Bugünkü İşler</h2>
+            <p className="text-sm text-slate-500">
+              Etkinlik, rezervasyon, hareket ve kapanış kontrolleri.
+            </p>
           </div>
-          {todayEvents.length === 0 ? (
-            <div className="empty-state">Bu tarih için etkinlik bulunmuyor.</div>
-          ) : (
-            <div className="space-y-3">
-              {todayEvents.map((event) => {
-                const eventReservations = todayActiveReservations.filter((item) => item.eventId === event.id);
-                const pendingCount = eventReservations.filter((item) => item.depositStatus !== "PAID").length;
+
+          <div className="flex flex-wrap gap-2">
+            <TabButton active={activeTab === "events"} onClick={() => setActiveTab("events")}>
+              Etkinlikler
+            </TabButton>
+            <TabButton
+              active={activeTab === "reservations"}
+              onClick={() => setActiveTab("reservations")}
+            >
+              Rezervasyonlar
+            </TabButton>
+            <TabButton
+              active={activeTab === "transactions"}
+              onClick={() => setActiveTab("transactions")}
+            >
+              Son Hareketler
+            </TabButton>
+            <TabButton active={activeTab === "closing"} onClick={() => setActiveTab("closing")}>
+              Kapanış
+            </TabButton>
+          </div>
+        </div>
+
+        {activeTab === "events" && (
+          <div className="space-y-3">
+            {todayEvents.length === 0 ? (
+              <EmptyState text="Bu tarih için etkinlik bulunmuyor." />
+            ) : (
+              todayEvents.map((event) => {
+                const eventReservations = todayActiveReservations.filter(
+                  (item) => item.eventId === event.id
+                );
+                const pendingCount = eventReservations.filter(
+                  (item) => item.depositStatus !== "PAID"
+                ).length;
+
                 return (
-                  <div key={event.id} className="rounded-3xl border border-stone-200 bg-white p-4">
-                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                      <div>
-                        <div className="font-black text-slate-950">{event.title}</div>
-                        <div className="mt-1 text-sm text-slate-500">{event.startTime ? `${event.startTime} - ${event.venueName}` : event.venueName}</div>
-                      </div>
-                      <Link to={`/events/${event.id}`} className="btn-secondary !px-3 !py-2">Detay</Link>
+                  <div
+                    key={event.id}
+                    className="flex flex-col gap-4 rounded-3xl border border-stone-200 p-4 lg:flex-row lg:items-center lg:justify-between"
+                  >
+                    <div>
+                      <h3 className="font-black text-slate-950">{event.title}</h3>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {event.startTime ? `${event.startTime} - ` : ""}
+                        {event.venueName}
+                      </p>
                     </div>
-                    <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-                      <MiniValue label="Durum" value={statusLabel(event.status)} />
+
+                    <div className="grid grid-cols-3 gap-2 text-center">
                       <MiniValue label="Rezervasyon" value={eventReservations.length} />
-                      <MiniValue label="Kapora bekleyen" value={pendingCount} />
-                      <MiniValue label="Beklenen kişi" value={event.expectedGuestCount} />
+                      <MiniValue label="Kapora Bekleyen" value={pendingCount} />
+                      <MiniValue label="Beklenen" value={event.expectedGuestCount || 0} />
                     </div>
+
+                    <Link
+                      to={`/events/${event.id}`}
+                      className="rounded-2xl bg-slate-950 px-4 py-2 text-center text-sm font-black text-white"
+                    >
+                      Detay
+                    </Link>
                   </div>
                 );
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="section-card">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-xl font-black">Bugünkü rezervasyon listesi</h3>
-              <p className="text-sm text-slate-500">Telefon, otomatik ve diğer kanallardan gelen günlük rezervasyon akışı.</p>
-            </div>
-            <Link to="/reservations" className="btn-secondary">Rezervasyon ekranı</Link>
+              })
+            )}
           </div>
-          {todayActiveReservations.length === 0 ? (
-            <div className="empty-state">Bu tarih için aktif rezervasyon yok.</div>
-          ) : (
-            <div className="space-y-3">
-              {todayActiveReservations.slice(0, 6).map((item) => (
-                <div key={item.id} className="rounded-3xl border border-stone-200 bg-white p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="font-black text-slate-950">{item.customerName}</div>
-                      <div className="mt-1 text-sm text-slate-500">{item.eventTitle}</div>
-                    </div>
-                    <span className={pillClass(item.depositStatus)}>{statusLabel(item.depositStatus)}</span>
+        )}
+
+        {activeTab === "reservations" && (
+          <div className="space-y-3">
+            {todayActiveReservations.length === 0 ? (
+              <EmptyState text="Bu tarih için aktif rezervasyon yok." />
+            ) : (
+              todayActiveReservations.slice(0, 8).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-3 rounded-3xl border border-stone-200 p-4 lg:flex-row lg:items-center lg:justify-between"
+                >
+                  <div>
+                    <h3 className="font-black text-slate-950">{item.customerName}</h3>
+                    <p className="mt-1 text-sm text-slate-500">{item.eventTitle}</p>
                   </div>
-                  <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+
+                  <div className="grid grid-cols-4 gap-2 text-center">
                     <MiniValue label="Kişi" value={item.guestCount} />
                     <MiniValue label="Masa" value={item.tableNumber || "-"} />
                     <MiniValue label="Ödenen" value={formatMoney(item.paidAmount)} />
                     <MiniValue label="Kalan" value={formatMoney(item.remainingAmount)} />
                   </div>
+
+                  <span className={pillClass(item.depositStatus)}>
+                    {statusLabel(item.depositStatus)}
+                  </span>
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
+              ))
+            )}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <section className="section-card">
-          <h3 className="mb-4 text-xl font-black">Bugunun kapora ve cari akisi</h3>
-          {reservationDeposits.length + contactCollections.length + contactPayments.length === 0 ? (
-            <div className="empty-state">Bugun kapora veya cari hareket yok.</div>
-          ) : (
-            <div className="space-y-3">
-              {[...reservationDeposits, ...contactCollections, ...contactPayments]
-                .sort((a, b) => b.id - a.id)
-                .slice(0, 8)
-                .map((row) => (
-                  <div key={row.id} className="rounded-lg border border-stone-200 bg-white p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <div className="font-black text-slate-950">{row.categoryName || "-"}</div>
-                          <span className={row.operationSource === "RESERVATION_PAYMENT" ? "status-pill bg-emerald-100 text-emerald-800" : row.operationSource === "CONTACT_COLLECTION" ? "status-pill bg-slate-100 text-slate-800" : "status-pill bg-red-100 text-red-800"}>
-                            {row.operationSource === "RESERVATION_PAYMENT" ? "Kapora" : row.operationSource === "CONTACT_COLLECTION" ? "Cari tahsilat" : "Cari odeme"}
-                          </span>
-                        </div>
-                        <div className="text-sm text-slate-500">{row.description || "-"}</div>
-                      </div>
-                      <div className="font-black text-slate-950">{formatMoney(row.amount)}</div>
-                    </div>
-                  </div>
-                ))}
+            <div className="pt-2">
+              <Link
+                to="/reservations"
+                className="inline-flex rounded-2xl border border-stone-200 px-4 py-2 text-sm font-black text-slate-700 hover:bg-stone-50"
+              >
+                Tüm rezervasyonları aç
+              </Link>
             </div>
-          )}
-        </section>
-
-        <section className="section-card">
-          <h3 className="mb-4 text-xl font-black">Bugunun maliyet akisi</h3>
-          {companyExpenses.length + fixedStaffTransactions.length + extraStaffTransactions.length + inventoryConsumptionTransactions.length + inventoryWasteTransactions.length === 0 ? (
-            <div className="empty-state">Bugun maliyet hareketi yok.</div>
-          ) : (
-            <div className="space-y-3">
-              {[...companyExpenses, ...fixedStaffTransactions, ...extraStaffTransactions, ...inventoryConsumptionTransactions, ...inventoryWasteTransactions]
-                .sort((a, b) => b.id - a.id)
-                .slice(0, 8)
-                .map((row) => (
-                  <div key={row.id} className="rounded-lg border border-stone-200 bg-white p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <div className="font-black text-slate-950">{row.categoryName || "-"}</div>
-                          <span className="status-pill bg-slate-100 text-slate-800">{blockLabel(row, categoryMap)}</span>
-                        </div>
-                        <div className="text-sm text-slate-500">{row.description || "-"}</div>
-                      </div>
-                      <div className="font-black text-slate-950">{formatMoney(row.amount)}</div>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
-        <section className="section-card">
-          <div className="mb-4">
-            <h3 className="text-xl font-black">Günün hareketleri</h3>
-            <p className="text-sm text-slate-500">Kapatılmamış günlerde hatalı hareketleri iptal edebilirsiniz.</p>
           </div>
-          {transactions.length === 0 ? (
-            <div className="empty-state">Bugün için gelir veya gider kaydı yok.</div>
-          ) : (
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Tip</th>
-                    <th>Kategori</th>
-                    <th>Kanal</th>
-                    <th>Yöntem</th>
-                    <th>Tutar</th>
-                    <th>İşlem</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transactions.map((row) => (
-                    <tr key={row.id}>
-                      <td><span className={row.transactionType === "INCOME" ? "status-pill bg-emerald-100 text-emerald-800" : "status-pill bg-red-100 text-red-800"}>{row.transactionType === "INCOME" ? "Gelir" : "Gider"}</span></td>
-                      <td><div className="font-bold text-slate-950">{row.categoryName || "-"}</div><div className="text-xs text-slate-500">{row.description || "-"}</div></td>
-                      <td>{row.revenueChannelName || "-"}</td>
-                      <td>{row.paymentMethodName || "-"}</td>
-                      <td className="font-black">{formatMoney(row.amount)}</td>
-                      <td><button className="btn-secondary !px-3 !py-2" disabled={summary?.closed} onClick={() => voidTransaction(row)}>İptal</button></td>
+        )}
+
+        {activeTab === "transactions" && (
+          <div>
+            {transactions.length === 0 ? (
+              <EmptyState text="Bugün için gelir veya gider kaydı yok." />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead>
+                    <tr className="border-b border-stone-200 text-left text-xs uppercase tracking-[0.16em] text-slate-400">
+                      <th className="py-3">Tip</th>
+                      <th>Kategori</th>
+                      <th>Açıklama</th>
+                      <th>Kanal</th>
+                      <th>Yöntem</th>
+                      <th className="text-right">Tutar</th>
+                      <th className="text-right">İşlem</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                  </thead>
 
-        <section className="section-card">
-          <div className="mb-4">
-            <h3 className="text-xl font-black">Kasayı kapat</h3>
-            <p className="text-sm text-slate-500">Reel kasa girildiğinde fark otomatik hesaplanır.</p>
+                  <tbody>
+                    {transactions.map((row) => (
+                      <tr key={row.id} className="border-b border-stone-100">
+                        <td className="py-3">
+                          <span className={row.transactionType === "INCOME" ? "pill-success" : "pill-danger"}>
+                            {row.transactionType === "INCOME" ? "Gelir" : "Gider"}
+                          </span>
+                        </td>
+                        <td className="font-bold text-slate-700">{row.categoryName || "-"}</td>
+                        <td className="text-slate-500">{row.description || "-"}</td>
+                        <td>{row.revenueChannelName || "-"}</td>
+                        <td>{row.paymentMethodName || "-"}</td>
+                        <td className="text-right font-black text-slate-950">
+                          {formatMoney(row.amount)}
+                        </td>
+                        <td className="text-right">
+                          {!summary?.closed && (
+                            <button
+                              type="button"
+                              onClick={() => voidTransaction(row)}
+                              className="rounded-xl border border-stone-200 px-3 py-1 text-xs font-bold text-slate-600 hover:bg-stone-50"
+                            >
+                              İptal
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-          {summary?.closed ? (
-            <div className="empty-state space-y-3">
-              <div>Bu gün kapatılmış durumda.</div>
-              <button type="button" className="btn-secondary" disabled={loading || !cashReport} onClick={reopenDay}>
-                {loading ? "Açılıyor..." : "Günü tekrar aç"}
+        )}
+
+        {activeTab === "closing" && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-3xl border border-stone-200 p-5">
+              <h3 className="font-black text-slate-950">Kapanış Durumu</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Gün sonu kapatıldığında günlük kasa farkı ve teslim bilgileri kaydedilir.
+              </p>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <MiniValue label="Durum" value={summary?.closed ? "Kapalı" : "Açık"} />
+                <MiniValue label="Kasa Raporu" value={cashReport ? "Oluştu" : "Yok"} />
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-stone-200 p-5">
+              <h3 className="font-black text-slate-950">Kasa İşlemi</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Kapanış işlemini ayrı adımda tamamlayın.
+              </p>
+
+              <div className="mt-4 flex flex-wrap gap-2">
+                {summary?.closed ? (
+                  <button
+                    type="button"
+                    onClick={reopenDay}
+                    disabled={loading}
+                    className="rounded-2xl border border-stone-200 px-4 py-2 text-sm font-black text-slate-700 hover:bg-stone-50"
+                  >
+                    {loading ? "Açılıyor..." : "Günü Tekrar Aç"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setClosingModalOpen(true)}
+                    className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white hover:bg-emerald-800"
+                  >
+                    Gün Sonu Kapat
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={transactionModalOpen}
+        title={selectedType === "INCOME" ? "Gelir Ekle" : "Gider Ekle"}
+        description="Günlük kasaya hızlı gelir veya gider hareketi ekleyin."
+        onClose={() => setTransactionModalOpen(false)}
+      >
+        <form onSubmit={submitTransaction} className="grid gap-4 md:grid-cols-2">
+          <div className="md:col-span-2 flex gap-2">
+            <button
+              type="button"
+              className={toggleClass(selectedType === "INCOME")}
+              onClick={() => setType("INCOME")}
+            >
+              Gelir
+            </button>
+            <button
+              type="button"
+              className={toggleClass(selectedType === "EXPENSE")}
+              onClick={() => setType("EXPENSE")}
+            >
+              Gider
+            </button>
+          </div>
+
+          <Field label="Tutar">
+            <input
+              className="input"
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: Number(e.target.value) })}
+              required
+            />
+          </Field>
+
+          <Field label="Kategori">
+            <select
+              className="input"
+              value={form.categoryId}
+              onChange={(e) => setForm({ ...form, categoryId: Number(e.target.value) })}
+              required
+            >
+              {filteredCategories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          {selectedType === "INCOME" && (
+            <Field label="Gelir Kanalı">
+              <select
+                className="input"
+                value={form.revenueChannelId ?? ""}
+                onChange={(e) =>
+                  setForm({ ...form, revenueChannelId: Number(e.target.value) || null })
+                }
+              >
+                <option value="">Seçilmedi</option>
+                {channels.map((channel) => (
+                  <option key={channel.id} value={channel.id}>
+                    {channel.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+
+          <Field label="Ödeme Yöntemi">
+            <select
+              className="input"
+              value={form.paymentMethodId ?? ""}
+              onChange={(e) =>
+                setForm({ ...form, paymentMethodId: Number(e.target.value) || null })
+              }
+            >
+              <option value="">Seçilmedi</option>
+              {paymentMethods.map((method) => (
+                <option key={method.id} value={method.id}>
+                  {method.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Hesap">
+            <select
+              className="input"
+              value={form.accountId ?? ""}
+              onChange={(e) => setForm({ ...form, accountId: Number(e.target.value) || null })}
+            >
+              <option value="">Seçilmedi</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Etkinlik Bağlantısı">
+            <select
+              className="input"
+              value={form.eventId ?? ""}
+              onChange={(e) => setForm({ ...form, eventId: Number(e.target.value) || null })}
+            >
+              <option value="">Bağlama</option>
+              {events.map((event) => (
+                <option key={event.id} value={event.id}>
+                  {event.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Cari Bağlantısı">
+            <select
+              className="input"
+              value={form.contactId ?? ""}
+              onChange={(e) => setForm({ ...form, contactId: Number(e.target.value) || null })}
+            >
+              <option value="">Bağlama</option>
+              {contacts.map((contact) => (
+                <option key={contact.id} value={contact.id}>
+                  {contact.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Kişi Sayısı">
+            <input
+              className="input"
+              type="number"
+              min="0"
+              value={form.guestCount ?? ""}
+              onChange={(e) =>
+                setForm({ ...form, guestCount: e.target.value ? Number(e.target.value) : null })
+              }
+            />
+          </Field>
+
+          <div className="md:col-span-2">
+            <Field label="Açıklama">
+              <input
+                className="input"
+                value={form.description || ""}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </Field>
+          </div>
+
+          <div className="md:col-span-2">
+            <button
+              disabled={loading || summary?.closed}
+              className="w-full rounded-2xl bg-slate-950 py-3 text-sm font-black text-white disabled:opacity-50"
+            >
+              {summary?.closed
+                ? "Bu gün kapatıldı"
+                : loading
+                  ? "Kaydediliyor..."
+                  : selectedType === "INCOME"
+                    ? "Gelir Ekle"
+                    : "Gider Ekle"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={closingModalOpen}
+        title="Gün Sonu Kapat"
+        description="Reel kasa ve teslim bilgilerini girerek günü kapatın."
+        onClose={() => setClosingModalOpen(false)}
+      >
+        {summary?.closed ? (
+          <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
+            <h3 className="font-black text-emerald-900">Bu gün kapatılmış durumda.</h3>
+            <p className="mt-1 text-sm text-emerald-700">
+              Gerekirse günü tekrar açarak düzeltme yapabilirsiniz.
+            </p>
+
+            <button
+              type="button"
+              onClick={reopenDay}
+              disabled={loading}
+              className="mt-4 rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-black text-white"
+            >
+              {loading ? "Açılıyor..." : "Günü Tekrar Aç"}
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={closeDay} className="grid gap-4 md:grid-cols-2">
+            <Field label="Kasa Açılışı">
+              <input
+                className="input"
+                type="number"
+                step="0.01"
+                value={closeForm.openingCash}
+                onChange={(e) =>
+                  setCloseForm({ ...closeForm, openingCash: Number(e.target.value) })
+                }
+              />
+            </Field>
+
+            <Field label="Yönetimden Gelen">
+              <input
+                className="input"
+                type="number"
+                step="0.01"
+                value={closeForm.managementCashIn}
+                onChange={(e) =>
+                  setCloseForm({ ...closeForm, managementCashIn: Number(e.target.value) })
+                }
+              />
+            </Field>
+
+            <Field label="Yönetime Teslim">
+              <input
+                className="input"
+                type="number"
+                step="0.01"
+                value={closeForm.managementCashOut}
+                onChange={(e) =>
+                  setCloseForm({ ...closeForm, managementCashOut: Number(e.target.value) })
+                }
+              />
+            </Field>
+
+            <Field label="Reel Kasa">
+              <input
+                className="input"
+                type="number"
+                step="0.01"
+                value={closeForm.actualCash}
+                onChange={(e) =>
+                  setCloseForm({ ...closeForm, actualCash: Number(e.target.value) })
+                }
+                required
+              />
+            </Field>
+
+            <div className="rounded-3xl border border-stone-200 bg-stone-50 p-4 md:col-span-2">
+              <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">
+                Beklenen Kasa
+              </div>
+              <div className="mt-1 text-2xl font-black text-slate-950">{formatMoney(expected)}</div>
+              <div className="mt-1 text-sm text-slate-500">
+                Reel kasa ile beklenen kasa arasındaki fark kapanış raporuna yansır.
+              </div>
+            </div>
+
+            <div className="md:col-span-2">
+              <Field label="Kapanış Notu">
+                <textarea
+                  className="input min-h-28"
+                  value={closeForm.notes || ""}
+                  onChange={(e) => setCloseForm({ ...closeForm, notes: e.target.value })}
+                />
+              </Field>
+            </div>
+
+            <div className="md:col-span-2">
+              <button
+                disabled={loading}
+                className="w-full rounded-2xl bg-emerald-700 py-3 text-sm font-black text-white disabled:opacity-50"
+              >
+                {loading ? "Kapatılıyor..." : "Günü Kapat"}
               </button>
             </div>
-          ) : (
-            <form onSubmit={closeDay} className="space-y-3">
-              <Field label="Kasa açılışı">
-                <input className="input-field" type="number" step="0.01" value={closeForm.openingCash} onChange={(e) => setCloseForm({ ...closeForm, openingCash: Number(e.target.value) })} />
-              </Field>
-              <Field label="Yönetimden gelen">
-                <input className="input-field" type="number" step="0.01" value={closeForm.managementCashIn ?? 0} onChange={(e) => setCloseForm({ ...closeForm, managementCashIn: Number(e.target.value) })} />
-              </Field>
-              <Field label="Yönetime teslim">
-                <input className="input-field" type="number" step="0.01" value={closeForm.managementCashOut ?? 0} onChange={(e) => setCloseForm({ ...closeForm, managementCashOut: Number(e.target.value) })} />
-              </Field>
-              <Field label="Reel kasa">
-                <input className="input-field" type="number" step="0.01" value={closeForm.actualCash} onChange={(e) => setCloseForm({ ...closeForm, actualCash: Number(e.target.value) })} required />
-              </Field>
-              <div className="rounded-2xl bg-stone-50 px-4 py-3">
-                <div className="field-label">Beklenen kasa</div>
-                <div className="text-lg font-black text-slate-950">{formatMoney(expectedCash(summary, closeForm))}</div>
-              </div>
-              <Field label="Not">
-                <textarea className="input-field min-h-24" value={closeForm.notes ?? ""} onChange={(e) => setCloseForm({ ...closeForm, notes: e.target.value })} />
-              </Field>
-              <button disabled={loading} className="btn-success w-full">{loading ? "Kapatılıyor..." : "Günü kapat"}</button>
-            </form>
-          )}
-        </section>
-      </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
 
 function expectedCash(summary: DailyCashSummary | null, form: DailyCashCloseRequest) {
   if (!summary) return 0;
-  return Number(form.openingCash || 0) + Number(form.managementCashIn || 0) + Number(summary.cashIncome || 0) - Number(summary.cashExpense || 0) - Number(form.managementCashOut || 0);
+
+  return (
+    Number(form.openingCash || 0) +
+    Number(form.managementCashIn || 0) +
+    Number(summary.cashIncome || 0) -
+    Number(summary.cashExpense || 0) -
+    Number(form.managementCashOut || 0)
+  );
 }
 
 function toggleClass(active: boolean) {
-  return active ? "rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white" : "rounded-xl px-4 py-2 text-sm font-bold text-slate-600 hover:bg-stone-100";
+  return active
+    ? "rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white"
+    : "rounded-xl px-4 py-2 text-sm font-bold text-slate-600 hover:bg-stone-100";
 }
 
-function Metric({ title, value }: { title: string; value: string | number }) {
-  return <div className="metric-card"><div className="metric-label">{title}</div><div className="metric-value">{value}</div></div>;
+function Metric({
+  title,
+  value,
+  tone,
+}: {
+  title: string;
+  value: string | number;
+  tone?: "success" | "warning";
+}) {
+  const toneClass =
+    tone === "success"
+      ? "text-emerald-700"
+      : tone === "warning"
+        ? "text-orange-600"
+        : "text-slate-950";
+
+  return (
+    <div className="rounded-3xl bg-white p-5 shadow-sm">
+      <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">{title}</div>
+      <div className={`mt-2 text-2xl font-black ${toneClass}`}>{value}</div>
+    </div>
+  );
+}
+
+function SmallInfo({ title, value, hint }: { title: string; value: string | number; hint: string }) {
+  return (
+    <div className="rounded-3xl bg-white p-5 shadow-sm">
+      <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">{title}</div>
+      <div className="mt-2 text-xl font-black text-slate-950">{value}</div>
+      <div className="mt-1 text-sm text-slate-500">{hint}</div>
+    </div>
+  );
 }
 
 function MiniValue({ label, value }: { label: string; value: string | number }) {
@@ -643,25 +1025,70 @@ function MiniValue({ label, value }: { label: string; value: string | number }) 
   );
 }
 
-function QuickLink({ to, title, hint }: { to: string; title: string; hint: string }) {
+function QuickAction({
+  label,
+  to,
+  onClick,
+}: {
+  label: string;
+  to?: string;
+  onClick?: () => void;
+}) {
+  const className =
+    "rounded-2xl border border-stone-200 bg-white px-4 py-3 text-center text-sm font-black text-slate-800 transition hover:-translate-y-0.5 hover:shadow-md";
+
+  if (to) {
+    return (
+      <Link to={to} className={className}>
+        {label}
+      </Link>
+    );
+  }
+
   return (
-    <Link to={to} className="rounded-3xl border border-stone-200 bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
-      <div className="font-black text-slate-950">{title}</div>
-      <div className="mt-1 text-sm text-slate-500">{hint}</div>
-    </Link>
+    <button type="button" onClick={onClick} className={className}>
+      {label}
+    </button>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        active
+          ? "rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white"
+          : "rounded-2xl border border-stone-200 px-4 py-2 text-sm font-black text-slate-600 hover:bg-stone-50"
+      }
+    >
+      {children}
+    </button>
   );
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <label className="block"><span className="field-label">{label}</span>{children}</label>;
+  return (
+    <label className="block">
+      <span className="field-label">{label}</span>
+      {children}
+    </label>
+  );
 }
 
-function blockLabel(row: FinancialTransaction, categoryMap: Map<number, FinancialCategory>) {
-  const group = categoryMap.get(row.categoryId)?.operationGroup;
-  if (group === "GENERAL_EXPENSE") return "Genel gider";
-  if (group === "FIXED_STAFF") return "Sabit personel";
-  if (group === "EXTRA_STAFF") return "Ek personel";
-  if (row.operationSource === "INVENTORY_WASTE" || group === "INVENTORY_WASTE") return "Stok fire";
-  if (row.operationSource === "INVENTORY_USAGE" || group === "INVENTORY_CONSUMPTION") return "Stok tuketim";
-  return "Maliyet";
+function EmptyState({ text }: { text: string }) {
+  return (
+    <div className="rounded-3xl border border-dashed border-stone-300 p-8 text-center text-sm font-bold text-slate-500">
+      {text}
+    </div>
+  );
 }

@@ -22,6 +22,10 @@ body {
   color: #1f2933;
 }
 
+.print-only {
+  display: none !important;
+}
+
 @media print {
   :root {
     background: #ffffff;
@@ -36,6 +40,21 @@ body {
   .app-shell {
     padding: 0 !important;
     background: #ffffff !important;
+  }
+
+  .app-layout {
+    background: #ffffff !important;
+  }
+
+  .app-layout > main,
+  .app-main {
+    margin-left: 0 !important;
+    padding: 0 !important;
+    min-height: auto !important;
+  }
+
+  .app-sidebar {
+    display: none !important;
   }
 
   .glass-panel,
@@ -68,8 +87,43 @@ body {
     display: none !important;
   }
 
+  .print-only {
+    display: block !important;
+  }
+
   .print-report {
     padding: 0 !important;
+  }
+
+  .day-end-report-print-area {
+    background: #ffffff !important;
+  }
+
+  .day-end-report-print-area .section-card,
+  .day-end-report-print-area .metric-card,
+  .day-end-report-print-area .data-table-wrap,
+  .day-end-report-print-area .rounded-3xl {
+    box-shadow: none !important;
+    border-color: #d1d5db !important;
+    background: #ffffff !important;
+  }
+
+  .day-end-report-print-area .section-card,
+  .day-end-report-print-area .metric-card,
+  .day-end-report-print-area .data-table-wrap,
+  .day-end-report-print-area .rounded-3xl,
+  .day-end-report-print-area table {
+    break-inside: avoid;
+  }
+
+  .day-end-report-print-area table {
+    width: 100% !important;
+  }
+
+  .day-end-report-print-area th,
+  .day-end-report-print-area td {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
   }
 }
 

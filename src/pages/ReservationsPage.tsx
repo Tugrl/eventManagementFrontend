@@ -14,7 +14,7 @@ const reservationChannels: Array<{ value: ReservationChannel; label: string }> =
   { value: "INSTAGRAM", label: "Instagram" },
   { value: "WALK_IN", label: "Walk-in" },
   { value: "AUTOMATIC", label: "Otomatik" },
-  { value: "OTHER", label: "Diger" }
+  { value: "OTHER", label: "Diğer" }
 ];
 
 const initialReservation: ReservationRequest = {
@@ -133,7 +133,7 @@ export function ReservationsPage() {
   };
 
   const deletePayment = async (paymentId: number) => {
-    if (!window.confirm("Odeme silinsin mi? Kapora durumu yeniden hesaplanacak.")) return;
+    if (!window.confirm("Ödeme silinsin mi? Kapora durumu yeniden hesaplanacak.")) return;
     setError("");
     try {
       await reservationApi.deletePayment(paymentId);
@@ -162,19 +162,19 @@ export function ReservationsPage() {
           <h2 className="page-title">Misafir listesi</h2>
           <p className="page-subtitle">
             {isClosedOrganization
-              ? "Kapali organizasyonda rezervasyonlar misafir listesi olarak tutulur. Tahsilati etkinlik gelirlerinden yonetin."
-              : "Rezervasyon ekleyin, duzenleyin, iptal edin ve kapora odemelerini bu ekrandan takip edin."}
+              ? "Kapalı organizasyonda rezervasyonlar misafir listesi olarak tutulur. Tahsilatı etkinlik gelirlerinden yönetin."
+              : "Rezervasyon ekleyin, düzenleyin, iptal edin ve kapora ödemelerini bu ekrandan takip edin."}
           </p>
         </div>
-        <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayina don</Link>
+        <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayına dön</Link>
       </div>
 
       {error && <p className="error-box">{error}</p>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Metric title="Rezervasyon" value={items.length} />
-        <Metric title="Kisi" value={totalGuests} />
-        <Metric title={isClosedOrganization ? "Secili tahsilat" : "Secili odeme"} value={formatMoney(paidAmount)} />
+        <Metric title="Kişi" value={totalGuests} />
+        <Metric title={isClosedOrganization ? "Seçili tahsilat" : "Seçili ödeme"} value={formatMoney(paidAmount)} />
       </div>
 
       {reservationIntakeClosed && <p className="error-box">Rezervasyon bu etkinlik için kapalı. İptal veya tamamlanan etkinliklerde yeni rezervasyon alınmaz.</p>}
@@ -191,21 +191,21 @@ export function ReservationsPage() {
             {editingId && <button className="btn-secondary" onClick={() => { setEditingId(null); setReservationForm(initialReservation); }}>Vazgec</button>}
           </div>
           <form onSubmit={saveReservation} className="form-grid">
-            <Field label="Musteri adi"><input className="input-field" value={reservationForm.customerName} onChange={(e) => setReservationForm({ ...reservationForm, customerName: e.target.value })} required /></Field>
+            <Field label="Müşteri adi"><input className="input-field" value={reservationForm.customerName} onChange={(e) => setReservationForm({ ...reservationForm, customerName: e.target.value })} required /></Field>
             <Field label="Telefon"><input className="input-field" value={reservationForm.customerPhone} onChange={(e) => setReservationForm({ ...reservationForm, customerPhone: e.target.value })} required /></Field>
             <Field label="E-posta"><input className="input-field" type="email" value={reservationForm.customerEmail ?? ""} onChange={(e) => setReservationForm({ ...reservationForm, customerEmail: e.target.value })} /></Field>
             <Field label="Kanal"><select className="input-field" value={reservationForm.reservationChannel} onChange={(e) => setReservationForm({ ...reservationForm, reservationChannel: e.target.value as ReservationChannel })}>{reservationChannels.map((channel) => <option key={channel.value} value={channel.value}>{channel.label}</option>)}</select></Field>
             <Field label="Masa"><input className="input-field" value={reservationForm.tableNumber ?? ""} onChange={(e) => setReservationForm({ ...reservationForm, tableNumber: e.target.value })} /></Field>
-            <Field label="Kisi sayisi"><input className="input-field" type="number" value={reservationForm.guestCount} onChange={(e) => setReservationForm({ ...reservationForm, guestCount: Number(e.target.value) })} required /></Field>
+            <Field label="Kişi sayısı"><input className="input-field" type="number" value={reservationForm.guestCount} onChange={(e) => setReservationForm({ ...reservationForm, guestCount: Number(e.target.value) })} required /></Field>
             <div className="rounded-2xl bg-stone-50 px-4 py-3">
               <div className="field-label">{isClosedOrganization ? "Tahsilat akisi" : "Otomatik kapora"}</div>
               <div className="mt-1 text-xl font-black">{isClosedOrganization ? "Misafir listesi" : formatMoney(calculatedDepositAmount)}</div>
               <div className="mt-1 text-xs text-slate-500">
                 {isClosedOrganization
-                  ? "Kapali organizasyon tahsilatlarini rezervasyondan degil, etkinlik gelirlerinden kaydedin."
+                  ? "Kapalı organizasyon tahsilatlarını rezervasyondan değil, etkinlik gelirlerinden kaydedin."
                   : event?.depositRequired
-                    ? `Kisi sayisi x etkinlik min. kapora (${formatMoney(event.minimumDepositAmount)})`
-                    : "Bu etkinlikte kapora zorunlu degil"}
+                    ? `Kişi sayısı x etkinlik min. kapora (${formatMoney(event.minimumDepositAmount)})`
+                    : "Bu etkinlikte kapora zorunlu değil"}
               </div>
             </div>
             <Field label="Not"><input className="input-field" value={reservationForm.notes ?? ""} onChange={(e) => setReservationForm({ ...reservationForm, notes: e.target.value })} /></Field>
@@ -216,20 +216,20 @@ export function ReservationsPage() {
 
       {!reservationIntakeClosed && (
         <section className="section-card">
-          <h3 className="mb-4 text-xl font-black">Kapora odemesi ekle</h3>
+          <h3 className="mb-4 text-xl font-black">Kapora ödemesi ekle</h3>
           <form onSubmit={createPayment} className="form-grid">
             <Field label="Rezervasyon">
               <select className="input-field" value={selectedReservationId ?? ""} onChange={(e) => selectReservation(Number(e.target.value))} required>
-                <option value="">Rezervasyon sec</option>
+                <option value="">Rezervasyon seç</option>
                 {items.map((r) => <option key={r.id} value={r.id}>{r.reservationCode} - {r.customerName}</option>)}
               </select>
             </Field>
             <Field label="Tutar"><input className="input-field" type="number" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: Number(e.target.value) })} required /></Field>
-            <Field label="Odeme tarihi"><input className="input-field" type="date" value={paymentForm.paymentDate} onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })} required /></Field>
-            <Field label="Yontem"><select className="input-field" value={paymentForm.paymentMethod} onChange={(e) => setPaymentForm({ ...paymentForm, paymentMethod: e.target.value as ReservationPaymentRequest["paymentMethod"] })} required><option value="BANK_TRANSFER">Havale / EFT</option><option value="CASH">Nakit</option><option value="CREDIT_CARD">Kredi karti</option><option value="OTHER">Diger</option></select></Field>
-            <Field label="Banka referansi"><input className="input-field" value={paymentForm.bankReference ?? ""} onChange={(e) => setPaymentForm({ ...paymentForm, bankReference: e.target.value })} /></Field>
-            <Field label="Aciklama"><input className="input-field" value={paymentForm.description ?? ""} onChange={(e) => setPaymentForm({ ...paymentForm, description: e.target.value })} /></Field>
-            <button className="btn-success xl:col-span-2">Odeme ekle</button>
+            <Field label="Ödeme tarihi"><input className="input-field" type="date" value={paymentForm.paymentDate} onChange={(e) => setPaymentForm({ ...paymentForm, paymentDate: e.target.value })} required /></Field>
+            <Field label="Yöntem"><select className="input-field" value={paymentForm.paymentMethod} onChange={(e) => setPaymentForm({ ...paymentForm, paymentMethod: e.target.value as ReservationPaymentRequest["paymentMethod"] })} required><option value="BANK_TRANSFER">Havale / EFT</option><option value="CASH">Nakit</option><option value="CREDIT_CARD">Kredi kartı</option><option value="OTHER">Diğer</option></select></Field>
+            <Field label="Banka referansı"><input className="input-field" value={paymentForm.bankReference ?? ""} onChange={(e) => setPaymentForm({ ...paymentForm, bankReference: e.target.value })} /></Field>
+            <Field label="Açıklama"><input className="input-field" value={paymentForm.description ?? ""} onChange={(e) => setPaymentForm({ ...paymentForm, description: e.target.value })} /></Field>
+            <button className="btn-success xl:col-span-2">Ödeme ekle</button>
           </form>
         </section>
       )}
@@ -239,7 +239,7 @@ export function ReservationsPage() {
         {items.length === 0 ? <div className="empty-state">Bu etkinlik için henüz rezervasyon yok.</div> : (
           <div className="data-table-wrap">
             <table className="data-table">
-              <thead><tr><th>Kod</th><th>Musteri</th><th>Kanal</th><th>Kisi/Masa</th><th>Toplam</th><th>Odenen</th><th>Kalan</th><th>Durum</th><th>Islemler</th></tr></thead>
+              <thead><tr><th>Kod</th><th>Müşteri</th><th>Kanal</th><th>Kişi/Masa</th><th>Toplam</th><th>Ödenen</th><th>Kalan</th><th>Durum</th><th>İşlemler</th></tr></thead>
               <tbody>
                 {items.map((row) => (
                   <tr key={row.id}>
@@ -251,7 +251,7 @@ export function ReservationsPage() {
                     <td>{formatMoney(row.paidAmount)}</td>
                     <td className="font-black text-amber-800">{formatMoney(row.remainingAmount)}</td>
                     <td><span className={pillClass(row.depositStatus)}>{statusLabel(row.depositStatus)}</span><div className="mt-1"><span className={pillClass(row.reservationStatus)}>{statusLabel(row.reservationStatus)}</span></div></td>
-                    <td><div className="flex flex-wrap gap-2">{!isClosedOrganization && <button className="btn-secondary !px-3 !py-2" onClick={() => selectReservation(row.id)}>Odemeler</button>}<button className="btn-secondary !px-3 !py-2" onClick={() => startEdit(row)}>Duzenle</button><button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => cancelReservation(row)}>Iptal</button></div></td>
+                    <td><div className="flex flex-wrap gap-2">{!isClosedOrganization && <button className="btn-secondary !px-3 !py-2" onClick={() => selectReservation(row.id)}>Ödemeler</button>}<button className="btn-secondary !px-3 !py-2" onClick={() => startEdit(row)}>Düzenle</button><button className="rounded-2xl bg-red-50 px-3 py-2 text-sm font-bold text-red-700" onClick={() => cancelReservation(row)}>İptal</button></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -262,11 +262,11 @@ export function ReservationsPage() {
 
       {!isClosedOrganization && (
         <section className="section-card">
-          <h3 className="mb-4 text-xl font-black">Secili rezervasyon odemeleri</h3>
-          {payments.length === 0 ? <div className="empty-state">Secili rezervasyon icin odeme yok.</div> : (
+          <h3 className="mb-4 text-xl font-black">Seçili rezervasyon ödemeleri</h3>
+          {payments.length === 0 ? <div className="empty-state">Seçili rezervasyon için ödeme yok.</div> : (
             <div className="data-table-wrap">
               <table className="data-table">
-                <thead><tr><th>Tarih</th><th>Tutar</th><th>Yontem</th><th>Referans</th><th>Aciklama</th><th></th></tr></thead>
+                <thead><tr><th>Tarih</th><th>Tutar</th><th>Yöntem</th><th>Referans</th><th>Açıklama</th><th></th></tr></thead>
                 <tbody>
                   {payments.map((p) => (
                     <tr key={p.id}>

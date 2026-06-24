@@ -11,6 +11,9 @@ export interface Contact {
   notes: string | null;
   openingBalance: number;
   currentBalance: number;
+  openReceivableAmount?: number;
+  openPayableAmount?: number;
+  lastMovementDate?: string | null;
 }
 
 export interface ContactRequest {
@@ -27,10 +30,13 @@ export interface ContactMovement {
   id: number;
   contactId: number;
   financialTransactionId: number | null;
+  documentId?: number | null;
+  settlementId?: number | null;
   movementDate: string;
   movementType: ContactMovementType;
   amount: number;
   balanceDelta: number;
+  remainingDocumentAmount?: number | null;
   description: string | null;
 }
 
@@ -44,5 +50,7 @@ export interface ContactMovementRequest {
   categoryId?: number | null;
   revenueChannelId?: number | null;
   eventId?: number | null;
+  documentId?: number | null;
+  dueDate?: string | null;
   description?: string | null;
 }

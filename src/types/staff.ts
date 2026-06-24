@@ -8,6 +8,8 @@ export interface Employee {
   defaultDailyRate: number;
   servicePoint: number;
   phone: string | null;
+  contactId?: number | null;
+  contactName?: string | null;
   notes: string | null;
 }
 
@@ -18,6 +20,7 @@ export interface EmployeeRequest {
   defaultDailyRate?: number;
   servicePoint?: number;
   phone?: string | null;
+  contactId?: number | null;
   notes?: string | null;
 }
 
@@ -49,6 +52,16 @@ export interface ServicePayoutItem {
   employeeName: string;
   points: number;
   payoutAmount: number;
+  contactId?: number | null;
+  contactName?: string | null;
+  contactMovementId?: number | null;
+  financeDocumentId?: number | null;
+  documentCreated?: boolean;
+  paidAmount?: number | null;
+  remainingAmount?: number | null;
+  documentStatus?: string | null;
+  paymentSettlementId?: number | null;
+  paymentTransactionId?: number | null;
 }
 
 export interface ServicePayout {
