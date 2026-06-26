@@ -23,8 +23,8 @@ import { formatMoney } from "../utils";
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-type DetailTab = "OPEN" | "CLOSED" | "HISTORY";
-type ActionMode = "RECEIVABLE" | "PAYABLE" | "COLLECTION" | "PAYMENT" | "ADJUSTMENT";
+type DetailTab = "OPEN" | "CLOSED" | "HISTORY" | "INFO";
+type ActionMode = "RECEIVABLE" | "PAYABLE" | "COLLECTION" | "PAYMENT";
 
 type DocumentDraft = {
   movementDate: string;
@@ -43,12 +43,6 @@ type SettlementDraft = {
   description: string;
 };
 
-type AdjustmentDraft = {
-  movementDate: string;
-  amount: number;
-  description: string;
-};
-
 const contactTypeOptions: SelectBoxOption<ContactType>[] = [
   { value: "CUSTOMER", label: "Müşteri" },
   { value: "SUPPLIER", label: "Tedarikçi" },
@@ -57,25 +51,18 @@ const contactTypeOptions: SelectBoxOption<ContactType>[] = [
   { value: "OTHER", label: "Diğer" },
 ];
 
-const actionOptions: Array<{
-  value: ActionMode;
-  label: string;
-  hint: string;
-}> = [
-  { value: "RECEIVABLE", label: "Alacak Oluştur", hint: "Cariye yeni alacak belgesi aç" },
-  { value: "PAYABLE", label: "Borç Oluştur", hint: "Cariye yeni borç belgesi aç" },
-  { value: "COLLECTION", label: "Tahsilat Gir", hint: "Açık alacak belgesini tahsil et" },
-  { value: "PAYMENT", label: "Ödeme Gir", hint: "Açık borç belgesine ödeme yap" },
-  { value: "ADJUSTMENT", label: "Düzeltme", hint: "Belgesiz bakiye düzeltmesi" },
+const actionOptions: Array<{ value: ActionMode; label: string; hint: string }> = [
+  { value: "RECEIVABLE", label: "Alacak Oluştur", hint: "Tahsil edilecek gelir belgesi aç" },
+  { value: "PAYABLE", label: "Borç Oluştur", hint: "Ödenecek gider belgesi aç" },
+  { value: "COLLECTION", label: "Tahsilat Al", hint: "Açık alacak belgesini kapat" },
+  { value: "PAYMENT", label: "Ödeme Yap", hint: "Açık borç belgesini kapat" },
 ];
 
-const detailTabs: Array<{
-  value: DetailTab;
-  label: string;
-}> = [
+const detailTabs: Array<{ value: DetailTab; label: string }> = [
   { value: "OPEN", label: "Açık Belgeler" },
-  { value: "CLOSED", label: "Kapanmış Belgeler" },
+  { value: "CLOSED", label: "Kapanan Belgeler" },
   { value: "HISTORY", label: "Hareket Geçmişi" },
+  { value: "INFO", label: "Cari Bilgileri" },
 ];
 
 const initialContactForm: ContactRequest = {
@@ -105,12 +92,6 @@ const createInitialSettlementDraft = (): SettlementDraft => ({
   description: "",
 });
 
-const createInitialAdjustmentDraft = (): AdjustmentDraft => ({
-  movementDate: today(),
-  amount: 0,
-  description: "",
-});
-
 export function ContactsPage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -124,6 +105,7 @@ export function ContactsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showContactForm, setShowContactForm] = useState(false);
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<ContactType | "ALL">("ALL");
 
   const [activeTab, setActiveTab] = useState<DetailTab>("OPEN");
   const [activeAction, setActiveAction] = useState<ActionMode>("RECEIVABLE");
@@ -132,7 +114,6 @@ export function ContactsPage() {
   const [payableForm, setPayableForm] = useState<DocumentDraft>(createInitialDocumentDraft());
   const [collectionForm, setCollectionForm] = useState<SettlementDraft>(createInitialSettlementDraft());
   const [paymentForm, setPaymentForm] = useState<SettlementDraft>(createInitialSettlementDraft());
-  const [adjustmentForm, setAdjustmentForm] = useState<AdjustmentDraft>(createInitialAdjustmentDraft());
 
   const [pageError, setPageError] = useState("");
   const [savingContact, setSavingContact] = useState(false);
@@ -149,60 +130,40 @@ export function ContactsPage() {
   const filteredContacts = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase("tr-TR");
 
-    if (!normalizedSearch) return contacts;
-
     return contacts.filter((contact) => {
-      const haystack = [
-        contact.name,
-        contact.phone,
-        contact.email,
-        contact.taxNumber,
-        contact.notes,
-      ]
+      if (typeFilter !== "ALL" && contact.contactType !== typeFilter) return false;
+      if (!normalizedSearch) return true;
+
+      const haystack = [contact.name, contact.phone, contact.email, contact.taxNumber, contact.notes]
         .filter(Boolean)
         .join(" ")
         .toLocaleLowerCase("tr-TR");
 
       return haystack.includes(normalizedSearch);
     });
-  }, [contacts, search]);
+  }, [contacts, search, typeFilter]);
 
   const incomeCategories = useMemo(
-    () =>
-      categories.filter(
-        (category) => category.categoryType === "INCOME" && category.scope !== "EVENT"
-      ),
+    () => categories.filter((category) => category.categoryType === "INCOME" && category.scope !== "EVENT"),
     [categories]
   );
 
   const expenseCategories = useMemo(
-    () =>
-      categories.filter(
-        (category) => category.categoryType === "EXPENSE" && category.scope !== "EVENT"
-      ),
+    () => categories.filter((category) => category.categoryType === "EXPENSE" && category.scope !== "EVENT"),
     [categories]
   );
 
   const defaultAccountId = accounts[0]?.id ?? null;
   const defaultPaymentMethodId =
-    paymentMethods.find((item) => item.methodType === "CASH")?.id ??
-    paymentMethods[0]?.id ??
-    null;
+    paymentMethods.find((item) => item.methodType === "CASH")?.id ?? paymentMethods[0]?.id ?? null;
 
   const openDocuments = useMemo(
-    () =>
-      documents.filter(
-        (document) =>
-          document.status === "OPEN" || document.status === "PARTIALLY_SETTLED"
-      ),
+    () => documents.filter((document) => isOpenDocument(document.status)),
     [documents]
   );
 
   const closedDocuments = useMemo(
-    () =>
-      documents
-        .filter((document) => document.status === "SETTLED" || document.status === "VOIDED")
-        .slice(0, 20),
+    () => documents.filter((document) => document.status === "SETTLED" || document.status === "VOIDED"),
     [documents]
   );
 
@@ -227,31 +188,17 @@ export function ContactsPage() {
   );
 
   const paymentMethodOptions = useMemo<SelectBoxOption<number>[]>(
-    () =>
-      paymentMethods.map((method) => ({
-        value: method.id,
-        label: method.name,
-      })),
+    () => paymentMethods.map((method) => ({ value: method.id, label: method.name })),
     [paymentMethods]
   );
 
   const incomeCategoryOptions = useMemo<SelectBoxOption<number>[]>(
-    () =>
-      incomeCategories.map((category) => ({
-        value: category.id,
-        label: category.name,
-        description: operationGroupText(category.operationGroup),
-      })),
+    () => incomeCategories.map((category) => ({ value: category.id, label: category.name })),
     [incomeCategories]
   );
 
   const expenseCategoryOptions = useMemo<SelectBoxOption<number>[]>(
-    () =>
-      expenseCategories.map((category) => ({
-        value: category.id,
-        label: category.name,
-        description: operationGroupText(category.operationGroup),
-      })),
+    () => expenseCategories.map((category) => ({ value: category.id, label: category.name })),
     [expenseCategories]
   );
 
@@ -260,7 +207,7 @@ export function ContactsPage() {
       openIncomeDocuments.map((document) => ({
         value: document.id,
         label: `${formatMoney(document.remainingAmount)} kalan`,
-        description: `Belge: ${formatDateLabel(document.issueDate)}${
+        description: `Tarih: ${formatDateLabel(document.issueDate)}${
           document.dueDate ? ` • Vade: ${formatDateLabel(document.dueDate)}` : ""
         }`,
         badge: documentStatusLabel(document.status),
@@ -273,7 +220,7 @@ export function ContactsPage() {
       openExpenseDocuments.map((document) => ({
         value: document.id,
         label: `${formatMoney(document.remainingAmount)} kalan`,
-        description: `Belge: ${formatDateLabel(document.issueDate)}${
+        description: `Tarih: ${formatDateLabel(document.issueDate)}${
           document.dueDate ? ` • Vade: ${formatDateLabel(document.dueDate)}` : ""
         }`,
         badge: documentStatusLabel(document.status),
@@ -293,15 +240,35 @@ export function ContactsPage() {
 
   const netTotal = totalReceivables - totalPayables;
 
-  const creditorCount = useMemo(
-    () => contacts.filter((contact) => Number(contact.currentBalance ?? 0) > 0).length,
+  const customerCount = useMemo(
+    () => contacts.filter((contact) => contact.contactType === "CUSTOMER").length,
     [contacts]
   );
 
-  const debtorCount = useMemo(
-    () => contacts.filter((contact) => Number(contact.currentBalance ?? 0) < 0).length,
+  const supplierCount = useMemo(
+    () => contacts.filter((contact) => contact.contactType === "SUPPLIER" || contact.contactType === "ARTIST").length,
     [contacts]
   );
+
+  const selectedOpenReceivable = Number(selected?.openReceivableAmount ?? 0);
+  const selectedOpenPayable = Number(selected?.openPayableAmount ?? 0);
+  const selectedNet = selectedOpenReceivable - selectedOpenPayable;
+
+  const loadContactDetails = async (contactId: number) => {
+    setLoadingDetails(true);
+
+    try {
+      const [documentRes, movementRes] = await Promise.all([
+        contactApi.documents(contactId),
+        contactApi.movements(contactId),
+      ]);
+
+      setDocuments((documentRes.data as ApiResponse<FinanceDocument[]>).data);
+      setMovements((movementRes.data as ApiResponse<ContactMovement[]>).data);
+    } finally {
+      setLoadingDetails(false);
+    }
+  };
 
   const loadBaseData = async (preferredContactId?: number | null) => {
     setLoadingPage(true);
@@ -314,10 +281,10 @@ export function ContactsPage() {
         financeApi.categories(),
       ]);
 
-      const contactRows = (contactRes.data as ApiResponse<Contact[]>).data;
-      const accountRows = (accountRes.data as ApiResponse<FinancialAccount[]>).data;
-      const paymentRows = (paymentRes.data as ApiResponse<PaymentMethod[]>).data;
-      const categoryRows = (categoryRes.data as ApiResponse<FinancialCategory[]>).data;
+      const contactRows = (contactRes.data as ApiResponse<Contact[]>).data ?? [];
+      const accountRows = (accountRes.data as ApiResponse<FinancialAccount[]>).data ?? [];
+      const paymentRows = (paymentRes.data as ApiResponse<PaymentMethod[]>).data ?? [];
+      const categoryRows = (categoryRes.data as ApiResponse<FinancialCategory[]>).data ?? [];
 
       setContacts(contactRows);
       setAccounts(accountRows);
@@ -348,8 +315,7 @@ export function ContactsPage() {
         ...prev,
         categoryId:
           prev.categoryId ??
-          categoryRows.find((item) => item.categoryType === "INCOME" && item.scope !== "EVENT")
-            ?.id ??
+          categoryRows.find((item) => item.categoryType === "INCOME" && item.scope !== "EVENT")?.id ??
           null,
       }));
 
@@ -357,8 +323,7 @@ export function ContactsPage() {
         ...prev,
         categoryId:
           prev.categoryId ??
-          categoryRows.find((item) => item.categoryType === "EXPENSE" && item.scope !== "EVENT")
-            ?.id ??
+          categoryRows.find((item) => item.categoryType === "EXPENSE" && item.scope !== "EVENT")?.id ??
           null,
       }));
 
@@ -379,22 +344,6 @@ export function ContactsPage() {
       }
     } finally {
       setLoadingPage(false);
-    }
-  };
-
-  const loadContactDetails = async (contactId: number) => {
-    setLoadingDetails(true);
-
-    try {
-      const [documentRes, movementRes] = await Promise.all([
-        contactApi.documents(contactId),
-        contactApi.movements(contactId),
-      ]);
-
-      setDocuments((documentRes.data as ApiResponse<FinanceDocument[]>).data);
-      setMovements((movementRes.data as ApiResponse<ContactMovement[]>).data);
-    } finally {
-      setLoadingDetails(false);
     }
   };
 
@@ -426,6 +375,7 @@ export function ContactsPage() {
     setEditingId(null);
     setContactForm(initialContactForm);
     setShowContactForm(true);
+    setActiveTab("INFO");
   };
 
   const closeContactForm = () => {
@@ -440,7 +390,7 @@ export function ContactsPage() {
     setPageError("");
 
     try {
-      const payload = {
+      const payload: ContactRequest = {
         ...contactForm,
         openingBalance: Number(contactForm.openingBalance || 0),
         phone: blankToNull(contactForm.phone),
@@ -641,31 +591,6 @@ export function ContactsPage() {
     }
   };
 
-  const submitAdjustment = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selected || savingAction) return;
-
-    setSavingAction(true);
-    setPageError("");
-
-    try {
-      await contactApi.createMovement(selected.id, {
-        movementDate: adjustmentForm.movementDate,
-        movementType: "ADJUSTMENT",
-        amount: Number(adjustmentForm.amount || 0),
-        description: blankToNull(adjustmentForm.description),
-      });
-
-      setAdjustmentForm(createInitialAdjustmentDraft());
-
-      await refreshAll(selected.id);
-    } catch (error) {
-      setPageError(resolveApiError(error));
-    } finally {
-      setSavingAction(false);
-    }
-  };
-
   const startEditContact = (contact: Contact) => {
     setEditingId(contact.id);
     setContactForm({
@@ -678,7 +603,7 @@ export function ContactsPage() {
       notes: contact.notes ?? "",
     });
     setShowContactForm(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setActiveTab("INFO");
   };
 
   const deleteContact = async (contact: Contact) => {
@@ -720,10 +645,7 @@ export function ContactsPage() {
   };
 
   const openCollectionAction = (documentId?: number | null) => {
-    const document =
-      openIncomeDocuments.find((item) => item.id === documentId) ??
-      openIncomeDocuments[0] ??
-      null;
+    const document = openIncomeDocuments.find((item) => item.id === documentId) ?? openIncomeDocuments[0] ?? null;
 
     setActiveAction("COLLECTION");
     setActiveTab("OPEN");
@@ -736,10 +658,7 @@ export function ContactsPage() {
   };
 
   const openPaymentAction = (documentId?: number | null) => {
-    const document =
-      openExpenseDocuments.find((item) => item.id === documentId) ??
-      openExpenseDocuments[0] ??
-      null;
+    const document = openExpenseDocuments.find((item) => item.id === documentId) ?? openExpenseDocuments[0] ?? null;
 
     setActiveAction("PAYMENT");
     setActiveTab("OPEN");
@@ -752,851 +671,286 @@ export function ContactsPage() {
   };
 
   return (
-    <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">Cari Hesaplar</div>
-          <h2 className="page-title">Cari hesaplar</h2>
-          <p className="page-subtitle">
-            Müşteri, tedarikçi ve sanatçı alacak/borç takibini belge bazlı yönetin.
-          </p>
+    <div className="space-y-5">
+      <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.3em] text-orange-500">Cari Hesaplar</p>
+            <h1 className="mt-2 text-3xl font-black text-slate-950">Belge Bazlı Cari Takibi</h1>
+            <p className="mt-1 max-w-3xl text-sm font-semibold text-slate-500">
+              Alacak ve borçlar önce belge olarak açılır. Tahsilat veya ödeme yapıldığında kasa/banka hareketi oluşur.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => void refreshAll(selectedId)}>
+              Yenile
+            </button>
+            <button type="button" className="btn-primary" onClick={openNewContactForm}>
+              Yeni Cari
+            </button>
+          </div>
         </div>
 
-        <button type="button" className="btn-primary" onClick={openNewContactForm}>
-          Yeni Cari
-        </button>
-      </div>
+        {pageError && <p className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{pageError}</p>}
+      </section>
 
-      {pageError && <p className="error-box">{pageError}</p>}
+      <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <Metric title="Toplam Cari" value={contacts.length} hint={`${customerCount} müşteri · ${supplierCount} tedarikçi/sanatçı`} />
+        <Metric title="Açık Alacak" value={formatMoney(totalReceivables)} hint="Tahsil edilecek tutar" />
+        <Metric title="Açık Borç" value={formatMoney(totalPayables)} hint="Ödenecek tutar" />
+        <Metric title="Net Durum" value={formatMoney(netTotal)} tone={netTotal < 0 ? "bad" : "good"} hint="Alacak - borç" />
+      </section>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <Metric title="Toplam Cari" value={contacts.length} />
-        <Metric title="Açık Alacak" value={formatMoney(totalReceivables)} />
-        <Metric title="Açık Borç" value={formatMoney(totalPayables)} />
-        <Metric title="Net Durum" value={formatMoney(netTotal)} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[0.95fr_1.35fr]">
-        <section className="section-card">
-          <div className="mb-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-xl font-black">Cari listesi</h3>
-                <p className="text-sm text-slate-500">
-                  {creditorCount} alacaklı, {debtorCount} borçlu cari var.
-                </p>
-              </div>
-              {loadingPage && <span className="text-sm font-bold text-slate-400">Yükleniyor...</span>}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[360px_1fr]">
+        <aside className="rounded-[2rem] bg-white p-5 shadow-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-black text-slate-950">Cari Listesi</h2>
+              <p className="mt-1 text-sm font-semibold text-slate-500">
+                {loadingPage ? "Yükleniyor..." : `${filteredContacts.length} kayıt gösteriliyor`}
+              </p>
             </div>
+          </div>
 
+          <div className="mt-4 space-y-3">
             <input
               className="input-field"
               placeholder="Cari adı, telefon veya e-posta ara..."
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
+
+            <div className="grid grid-cols-2 gap-2">
+              <FilterButton active={typeFilter === "ALL"} onClick={() => setTypeFilter("ALL")}>Tümü</FilterButton>
+              <FilterButton active={typeFilter === "CUSTOMER"} onClick={() => setTypeFilter("CUSTOMER")}>Müşteri</FilterButton>
+              <FilterButton active={typeFilter === "SUPPLIER"} onClick={() => setTypeFilter("SUPPLIER")}>Tedarikçi</FilterButton>
+              <FilterButton active={typeFilter === "EMPLOYEE"} onClick={() => setTypeFilter("EMPLOYEE")}>Personel</FilterButton>
+            </div>
           </div>
 
-          {contacts.length === 0 ? (
-            <div className="empty-state">Henüz cari kaydı yok.</div>
-          ) : filteredContacts.length === 0 ? (
-            <div className="empty-state">Aramaya uygun cari bulunamadı.</div>
+          <div className="mt-4 max-h-[720px] space-y-3 overflow-y-auto pr-1">
+            {contacts.length === 0 ? (
+              <EmptyState text="Henüz cari kaydı yok." />
+            ) : filteredContacts.length === 0 ? (
+              <EmptyState text="Aramaya uygun cari bulunamadı." />
+            ) : (
+              filteredContacts.map((contact) => (
+                <ContactListCard
+                  key={contact.id}
+                  contact={contact}
+                  selected={selectedId === contact.id}
+                  onSelect={() => void selectContact(contact.id)}
+                />
+              ))
+            )}
+          </div>
+        </aside>
+
+        <main className="space-y-5">
+          {showContactForm && (
+            <ContactFormCard
+              editing={Boolean(editingId)}
+              form={contactForm}
+              saving={savingContact}
+              onCancel={closeContactForm}
+              onSubmit={saveContact}
+              onChange={setContactForm}
+            />
+          )}
+
+          {!selected ? (
+            <section className="rounded-[2rem] bg-white p-8 text-center shadow-sm">
+              <h2 className="text-2xl font-black text-slate-950">Cari seçin</h2>
+              <p className="mt-2 text-sm font-semibold text-slate-500">
+                Açık belgeleri, tahsilatları ve ödeme geçmişini görmek için soldan bir cari seçin.
+              </p>
+            </section>
           ) : (
-            <div className="space-y-3">
-              {filteredContacts.map((contact) => {
-                const isSelected = selectedId === contact.id;
-
-                return (
-                  <div
-                    key={contact.id}
-                    onClick={() => void selectContact(contact.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void selectContact(contact.id);
-                      }
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    className={[
-                      "cursor-pointer rounded-3xl border p-4 text-left transition",
-                      isSelected
-                        ? "border-slate-950 bg-slate-950 text-white shadow-lg"
-                        : "border-stone-200 bg-white hover:border-orange-200 hover:bg-stone-50",
-                    ].join(" ")}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="truncate text-base font-black">{contact.name}</div>
-                          <span
-                            className={
-                              isSelected
-                                ? "status-pill bg-white/15 text-white"
-                                : "status-pill bg-slate-100 text-slate-700"
-                            }
-                          >
-                            {contactTypeLabel(contact.contactType)}
-                          </span>
-                        </div>
-
-                        <div className={isSelected ? "mt-1 text-sm text-slate-200" : "mt-1 text-sm text-slate-500"}>
-                          {contact.phone || contact.email
-                            ? [contact.phone, contact.email].filter(Boolean).join(" / ")
-                            : "İletişim bilgisi yok"}
-                        </div>
-
-                        <div className={isSelected ? "mt-1 text-xs font-bold text-slate-300" : "mt-1 text-xs font-bold text-slate-400"}>
-                          Son hareket: {formatDateLabel(contact.lastMovementDate)}
-                        </div>
-                      </div>
-
-                      <span
-                        className={
-                          isSelected
-                            ? "rounded-full bg-white/15 px-3 py-1 text-xs font-black text-white"
-                            : balanceBadgeClass(contact.currentBalance)
-                        }
-                      >
-                        {balanceHint(contact.currentBalance)}
+            <>
+              <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+                <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-2xl font-black text-slate-950">{selected.name}</h2>
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-700">
+                        {contactTypeLabel(selected.contactType)}
                       </span>
                     </div>
-
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      <MiniStat
-                        label="Alacak"
-                        value={formatMoney(contact.openReceivableAmount)}
-                        dark={isSelected}
-                      />
-                      <MiniStat
-                        label="Borç"
-                        value={formatMoney(contact.openPayableAmount)}
-                        dark={isSelected}
-                      />
-                      <MiniStat
-                        label="Net"
-                        value={formatMoney(contact.currentBalance)}
-                        dark={isSelected}
-                      />
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          startEditContact(contact);
-                        }}
-                        className={
-                          isSelected
-                            ? "rounded-2xl bg-white/15 px-3 py-2 text-xs font-black text-white"
-                            : "rounded-2xl bg-stone-100 px-3 py-2 text-xs font-black text-slate-700"
-                        }
-                      >
-                        Düzenle
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void deleteContact(contact);
-                        }}
-                        className={
-                          isSelected
-                            ? "rounded-2xl bg-red-500/20 px-3 py-2 text-xs font-black text-white"
-                            : "rounded-2xl bg-red-50 px-3 py-2 text-xs font-black text-red-700"
-                        }
-                      >
-                        Sil
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        <div className="space-y-4">
-          {showContactForm && (
-            <section className="section-card">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xl font-black">{editingId ? "Cariyi düzenle" : "Yeni cari"}</h3>
-                  <p className="text-sm text-slate-500">
-                    Cari kartını oluşturun veya mevcut bilgileri güncelleyin.
-                  </p>
-                </div>
-
-                <button type="button" className="btn-secondary" onClick={closeContactForm}>
-                  Kapat
-                </button>
-              </div>
-
-              <form onSubmit={saveContact} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <label className="block md:col-span-2">
-                  <span className="field-label">Cari adı</span>
-                  <input
-                    className="input-field"
-                    value={contactForm.name}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({ ...prev, name: event.target.value }))
-                    }
-                    required
-                  />
-                </label>
-
-                <SelectBox
-                  label="Cari tipi"
-                  value={contactForm.contactType}
-                  options={contactTypeOptions}
-                  onChange={(value) =>
-                    setContactForm((prev) => ({ ...prev, contactType: value }))
-                  }
-                />
-
-                <Field label="Açılış bakiyesi">
-                  <input
-                    className="input-field"
-                    type="number"
-                    step="0.01"
-                    value={contactForm.openingBalance ?? 0}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({
-                        ...prev,
-                        openingBalance: Number(event.target.value),
-                      }))
-                    }
-                  />
-                </Field>
-
-                <Field label="Telefon">
-                  <input
-                    className="input-field"
-                    value={contactForm.phone ?? ""}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({ ...prev, phone: event.target.value }))
-                    }
-                  />
-                </Field>
-
-                <Field label="E-posta">
-                  <input
-                    className="input-field"
-                    value={contactForm.email ?? ""}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({ ...prev, email: event.target.value }))
-                    }
-                  />
-                </Field>
-
-                <Field label="Vergi no">
-                  <input
-                    className="input-field"
-                    value={contactForm.taxNumber ?? ""}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({ ...prev, taxNumber: event.target.value }))
-                    }
-                  />
-                </Field>
-
-                <Field label="Not">
-                  <input
-                    className="input-field"
-                    value={contactForm.notes ?? ""}
-                    onChange={(event) =>
-                      setContactForm((prev) => ({ ...prev, notes: event.target.value }))
-                    }
-                  />
-                </Field>
-
-                <button className="btn-primary md:col-span-2" disabled={savingContact}>
-                  {savingContact ? "Kaydediliyor..." : editingId ? "Cariyi Kaydet" : "Cari Ekle"}
-                </button>
-              </form>
-            </section>
-          )}
-
-          <section className="section-card">
-            <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h3 className="text-xl font-black">Cari detayları</h3>
-                <p className="text-sm text-slate-500">
-                  Seçili carinin belgeleri, tahsilatları, ödemeleri ve hareket geçmişi.
-                </p>
-              </div>
-              {selected && loadingDetails && (
-                <span className="text-sm font-bold text-slate-400">Detaylar yükleniyor...</span>
-              )}
-            </div>
-
-            {!selected ? (
-              <div className="empty-state">Detayları görmek için cari listesinden bir kayıt seçin.</div>
-            ) : (
-              <div className="space-y-5">
-                <div className="rounded-3xl bg-stone-50 p-5">
-                  <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-2xl font-black text-slate-950">{selected.name}</h4>
-                        <span className="status-pill bg-slate-100 text-slate-700">
-                          {contactTypeLabel(selected.contactType)}
-                        </span>
-                        <span className={balanceBadgeClass(selected.currentBalance)}>
-                          {balanceHint(selected.currentBalance)}
-                        </span>
-                      </div>
-
-                      <p className="mt-2 text-sm text-slate-500">
-                        {[selected.phone, selected.email].filter(Boolean).join(" / ") ||
-                          "İletişim bilgisi girilmemiş"}
-                      </p>
-
-                      <p className="mt-1 text-xs font-bold text-slate-400">
-                        Son hareket: {formatDateLabel(selected.lastMovementDate)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
-                    <SummaryCard
-                      title="Açık alacak"
-                      value={formatMoney(selected.openReceivableAmount)}
-                      hint="Cariye açık gelir belgeleri"
-                    />
-                    <SummaryCard
-                      title="Açık borç"
-                      value={formatMoney(selected.openPayableAmount)}
-                      hint="Cariye açık gider belgeleri"
-                    />
-                    <SummaryCard
-                      title="Net bakiye"
-                      value={formatMoney(selected.currentBalance)}
-                      hint={balanceHint(selected.currentBalance)}
-                    />
-                  </div>
-                </div>
-
-                <section className="rounded-3xl border border-stone-200 bg-white p-5">
-                  <div className="mb-4">
-                    <h4 className="text-lg font-black text-slate-950">Hızlı işlem</h4>
-                    <p className="text-sm text-slate-500">
-                      Bu cariye belge oluşturun veya açık belgeler üzerinden tahsilat/ödeme yapın.
+                    <p className="mt-1 text-sm font-semibold text-slate-500">
+                      {[selected.phone, selected.email].filter(Boolean).join(" / ") || "İletişim bilgisi yok"}
                     </p>
                   </div>
 
-                  <div className="mb-5 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-5">
-                    {actionOptions.map((option) => (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => startEditContact(selected)}
+                    >
+                      Cariyi Düzenle
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-2xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-black text-red-700 hover:bg-red-100"
+                      onClick={() => void deleteContact(selected)}
+                    >
+                      Sil
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-5 grid gap-3 md:grid-cols-3">
+                  <InfoCard title="Açık Alacak" value={formatMoney(selectedOpenReceivable)} hint="Tahsil edilecek" />
+                  <InfoCard title="Açık Borç" value={formatMoney(selectedOpenPayable)} hint="Ödenecek" />
+                  <InfoCard title="Net Bakiye" value={formatMoney(selectedNet)} hint={selectedNet >= 0 ? "Cari bize borçlu" : "Biz cariye borçluyuz"} />
+                </div>
+              </section>
+
+              <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+                <SectionTitle
+                  title="Hızlı İşlem"
+                  description="Gelir/gider manuel kasa hareketi olarak değil, önce belge olarak açılır. Tahsilat/ödeme sırasında kasa veya banka hareketi oluşur."
+                />
+
+                <div className="mt-4 grid gap-2 md:grid-cols-4">
+                  {actionOptions.map((action) => (
+                    <button
+                      key={action.value}
+                      type="button"
+                      onClick={() => setActiveAction(action.value)}
+                      className={
+                        activeAction === action.value
+                          ? "rounded-3xl bg-slate-950 p-4 text-left text-white"
+                          : "rounded-3xl border border-stone-200 bg-white p-4 text-left text-slate-700 transition hover:bg-stone-50"
+                      }
+                    >
+                      <span className="block text-sm font-black">{action.label}</span>
+                      <span className={activeAction === action.value ? "mt-1 block text-xs font-semibold text-slate-300" : "mt-1 block text-xs font-semibold text-slate-500"}>
+                        {action.hint}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-5 rounded-3xl border border-stone-200 bg-stone-50 p-5">
+                  {activeAction === "RECEIVABLE" && (
+                    <DocumentForm
+                      type="INCOME"
+                      form={receivableForm}
+                      categories={incomeCategoryOptions}
+                      saving={savingAction}
+                      submitLabel="Alacak Belgesi Oluştur"
+                      onSubmit={submitReceivable}
+                      onChange={setReceivableForm}
+                    />
+                  )}
+
+                  {activeAction === "PAYABLE" && (
+                    <DocumentForm
+                      type="EXPENSE"
+                      form={payableForm}
+                      categories={expenseCategoryOptions}
+                      saving={savingAction}
+                      submitLabel="Borç Belgesi Oluştur"
+                      onSubmit={submitPayable}
+                      onChange={setPayableForm}
+                    />
+                  )}
+
+                  {activeAction === "COLLECTION" && (
+                    <SettlementForm
+                      title="Tahsilat Al"
+                      emptyText="Tahsilat yapılacak açık alacak belgesi yok."
+                      documentOptions={collectionDocumentOptions}
+                      accountOptions={accountOptions}
+                      paymentMethodOptions={paymentMethodOptions}
+                      form={collectionForm}
+                      saving={savingAction}
+                      submitLabel="Tahsilatı Kaydet"
+                      onSubmit={submitCollection}
+                      onChange={(next) => {
+                        const document = openIncomeDocuments.find((item) => item.id === next.documentId);
+                        setCollectionForm({
+                          ...next,
+                          amount:
+                            next.documentId !== collectionForm.documentId
+                              ? document?.remainingAmount ?? next.amount
+                              : next.amount,
+                        });
+                      }}
+                    />
+                  )}
+
+                  {activeAction === "PAYMENT" && (
+                    <SettlementForm
+                      title="Ödeme Yap"
+                      emptyText="Ödeme yapılacak açık borç belgesi yok."
+                      documentOptions={paymentDocumentOptions}
+                      accountOptions={accountOptions}
+                      paymentMethodOptions={paymentMethodOptions}
+                      form={paymentForm}
+                      saving={savingAction}
+                      submitLabel="Ödemeyi Kaydet"
+                      onSubmit={submitPayment}
+                      onChange={(next) => {
+                        const document = openExpenseDocuments.find((item) => item.id === next.documentId);
+                        setPaymentForm({
+                          ...next,
+                          amount:
+                            next.documentId !== paymentForm.documentId
+                              ? document?.remainingAmount ?? next.amount
+                              : next.amount,
+                        });
+                      }}
+                    />
+                  )}
+                </div>
+              </section>
+
+              <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                  <SectionTitle
+                    title="Belgeler ve Hareketler"
+                    description={loadingDetails ? "Detaylar yükleniyor..." : "Açık belgeler, kapanan belgeler ve geçmiş hareketler."}
+                  />
+
+                  <div className="flex flex-wrap gap-2">
+                    {detailTabs.map((tab) => (
                       <button
-                        key={option.value}
+                        key={tab.value}
                         type="button"
-                        onClick={() => setActiveAction(option.value)}
+                        onClick={() => setActiveTab(tab.value)}
                         className={
-                          activeAction === option.value
-                            ? "rounded-3xl bg-slate-950 p-4 text-left text-white shadow-sm"
-                            : "rounded-3xl border border-stone-200 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:bg-stone-50 hover:shadow-md"
+                          activeTab === tab.value
+                            ? "rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white"
+                            : "rounded-2xl border border-stone-200 px-4 py-2 text-sm font-black text-slate-700 hover:bg-stone-50"
                         }
                       >
-                        <div className="text-sm font-black">{option.label}</div>
-                        <div
-                          className={
-                            activeAction === option.value
-                              ? "mt-1 text-xs font-bold text-slate-300"
-                              : "mt-1 text-xs font-bold text-slate-500"
-                          }
-                        >
-                          {option.hint}
-                        </div>
+                        {tab.label}
                       </button>
                     ))}
                   </div>
+                </div>
 
-                  <div className="rounded-3xl bg-stone-50 p-4">
-                    <div className="mb-4">
-                      <h4 className="text-lg font-black text-slate-950">{actionTitle(activeAction)}</h4>
-                      <p className="text-sm text-slate-500">{actionDescription(activeAction)}</p>
-                    </div>
-
-                    {activeAction === "RECEIVABLE" && (
-                      <form onSubmit={submitReceivable} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <Field label="Tarih">
-                          <input
-                            className="input-field"
-                            type="date"
-                            value={receivableForm.movementDate}
-                            onChange={(event) =>
-                              setReceivableForm((prev) => ({
-                                ...prev,
-                                movementDate: event.target.value,
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <SelectBox
-                          label="Kategori"
-                          value={receivableForm.categoryId ?? ""}
-                          options={incomeCategoryOptions}
-                          placeholder="Gelir kategorisi seçin"
-                          searchable
-                          onChange={(value) =>
-                            setReceivableForm((prev) => ({ ...prev, categoryId: value }))
-                          }
-                        />
-
-                        <Field label="Vade tarihi">
-                          <input
-                            className="input-field"
-                            type="date"
-                            value={receivableForm.dueDate}
-                            onChange={(event) =>
-                              setReceivableForm((prev) => ({ ...prev, dueDate: event.target.value }))
-                            }
-                          />
-                        </Field>
-
-                        <Field label="Tutar">
-                          <input
-                            className="input-field"
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            value={receivableForm.amount}
-                            onChange={(event) =>
-                              setReceivableForm((prev) => ({
-                                ...prev,
-                                amount: Number(event.target.value),
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <label className="block md:col-span-2">
-                          <span className="field-label">Açıklama</span>
-                          <input
-                            className="input-field"
-                            value={receivableForm.description}
-                            onChange={(event) =>
-                              setReceivableForm((prev) => ({
-                                ...prev,
-                                description: event.target.value,
-                              }))
-                            }
-                          />
-                        </label>
-
-                        <button className="btn-primary md:col-span-2" disabled={savingAction}>
-                          {savingAction ? "Kaydediliyor..." : "Alacak Oluştur"}
-                        </button>
-                      </form>
-                    )}
-
-                    {activeAction === "PAYABLE" && (
-                      <form onSubmit={submitPayable} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <Field label="Tarih">
-                          <input
-                            className="input-field"
-                            type="date"
-                            value={payableForm.movementDate}
-                            onChange={(event) =>
-                              setPayableForm((prev) => ({
-                                ...prev,
-                                movementDate: event.target.value,
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <SelectBox
-                          label="Kategori"
-                          value={payableForm.categoryId ?? ""}
-                          options={expenseCategoryOptions}
-                          placeholder="Gider kategorisi seçin"
-                          searchable
-                          onChange={(value) =>
-                            setPayableForm((prev) => ({ ...prev, categoryId: value }))
-                          }
-                        />
-
-                        <Field label="Vade tarihi">
-                          <input
-                            className="input-field"
-                            type="date"
-                            value={payableForm.dueDate}
-                            onChange={(event) =>
-                              setPayableForm((prev) => ({ ...prev, dueDate: event.target.value }))
-                            }
-                          />
-                        </Field>
-
-                        <Field label="Tutar">
-                          <input
-                            className="input-field"
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            value={payableForm.amount}
-                            onChange={(event) =>
-                              setPayableForm((prev) => ({
-                                ...prev,
-                                amount: Number(event.target.value),
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <label className="block md:col-span-2">
-                          <span className="field-label">Açıklama</span>
-                          <input
-                            className="input-field"
-                            value={payableForm.description}
-                            onChange={(event) =>
-                              setPayableForm((prev) => ({
-                                ...prev,
-                                description: event.target.value,
-                              }))
-                            }
-                          />
-                        </label>
-
-                        <button className="btn-primary md:col-span-2" disabled={savingAction}>
-                          {savingAction ? "Kaydediliyor..." : "Borç Oluştur"}
-                        </button>
-                      </form>
-                    )}
-
-                    {activeAction === "COLLECTION" && (
-                      <>
-                        {openIncomeDocuments.length === 0 ? (
-                          <div className="empty-state">
-                            Bu cariye ait açık alacak belgesi yok. Önce alacak oluşturun.
-                          </div>
-                        ) : (
-                          <form onSubmit={submitCollection} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            <label className="block md:col-span-2">
-                              <SelectBox
-                                label="Açık alacak belgesi"
-                                value={collectionForm.documentId ?? ""}
-                                options={collectionDocumentOptions}
-                                placeholder="Tahsilat yapılacak belgeyi seçin"
-                                searchable
-                                onChange={(value) => {
-                                  const document = openIncomeDocuments.find((item) => item.id === value);
-                                  setCollectionForm((prev) => ({
-                                    ...prev,
-                                    documentId: value,
-                                    amount: document?.remainingAmount ?? prev.amount,
-                                  }));
-                                }}
-                              />
-                            </label>
-
-                            <Field label="Tarih">
-                              <input
-                                className="input-field"
-                                type="date"
-                                value={collectionForm.movementDate}
-                                onChange={(event) =>
-                                  setCollectionForm((prev) => ({
-                                    ...prev,
-                                    movementDate: event.target.value,
-                                  }))
-                                }
-                                required
-                              />
-                            </Field>
-
-                            <Field label="Tutar">
-                              <input
-                                className="input-field"
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                value={collectionForm.amount}
-                                onChange={(event) =>
-                                  setCollectionForm((prev) => ({
-                                    ...prev,
-                                    amount: Number(event.target.value),
-                                  }))
-                                }
-                                required
-                              />
-                            </Field>
-
-                            <SelectBox
-                              label="Hesap"
-                              value={collectionForm.accountId ?? ""}
-                              options={accountOptions}
-                              placeholder="Hesap seçin"
-                              onChange={(value) =>
-                                setCollectionForm((prev) => ({ ...prev, accountId: value }))
-                              }
-                            />
-
-                            <SelectBox
-                              label="Ödeme yöntemi"
-                              value={collectionForm.paymentMethodId ?? ""}
-                              options={paymentMethodOptions}
-                              placeholder="Yöntem seçin"
-                              onChange={(value) =>
-                                setCollectionForm((prev) => ({
-                                  ...prev,
-                                  paymentMethodId: value,
-                                }))
-                              }
-                            />
-
-                            <label className="block md:col-span-2">
-                              <span className="field-label">Not</span>
-                              <input
-                                className="input-field"
-                                value={collectionForm.description}
-                                onChange={(event) =>
-                                  setCollectionForm((prev) => ({
-                                    ...prev,
-                                    description: event.target.value,
-                                  }))
-                                }
-                              />
-                            </label>
-
-                            <button className="btn-primary md:col-span-2" disabled={savingAction}>
-                              {savingAction ? "Kaydediliyor..." : "Tahsilat Gir"}
-                            </button>
-                          </form>
-                        )}
-                      </>
-                    )}
-
-                    {activeAction === "PAYMENT" && (
-                      <>
-                        {openExpenseDocuments.length === 0 ? (
-                          <div className="empty-state">
-                            Bu cariye ait açık borç belgesi yok. Önce borç oluşturun.
-                          </div>
-                        ) : (
-                          <form onSubmit={submitPayment} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                            <label className="block md:col-span-2">
-                              <SelectBox
-                                label="Açık borç belgesi"
-                                value={paymentForm.documentId ?? ""}
-                                options={paymentDocumentOptions}
-                                placeholder="Ödeme yapılacak belgeyi seçin"
-                                searchable
-                                onChange={(value) => {
-                                  const document = openExpenseDocuments.find((item) => item.id === value);
-                                  setPaymentForm((prev) => ({
-                                    ...prev,
-                                    documentId: value,
-                                    amount: document?.remainingAmount ?? prev.amount,
-                                  }));
-                                }}
-                              />
-                            </label>
-
-                            <Field label="Tarih">
-                              <input
-                                className="input-field"
-                                type="date"
-                                value={paymentForm.movementDate}
-                                onChange={(event) =>
-                                  setPaymentForm((prev) => ({
-                                    ...prev,
-                                    movementDate: event.target.value,
-                                  }))
-                                }
-                                required
-                              />
-                            </Field>
-
-                            <Field label="Tutar">
-                              <input
-                                className="input-field"
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                value={paymentForm.amount}
-                                onChange={(event) =>
-                                  setPaymentForm((prev) => ({
-                                    ...prev,
-                                    amount: Number(event.target.value),
-                                  }))
-                                }
-                                required
-                              />
-                            </Field>
-
-                            <SelectBox
-                              label="Hesap"
-                              value={paymentForm.accountId ?? ""}
-                              options={accountOptions}
-                              placeholder="Hesap seçin"
-                              onChange={(value) =>
-                                setPaymentForm((prev) => ({ ...prev, accountId: value }))
-                              }
-                            />
-
-                            <SelectBox
-                              label="Ödeme yöntemi"
-                              value={paymentForm.paymentMethodId ?? ""}
-                              options={paymentMethodOptions}
-                              placeholder="Yöntem seçin"
-                              onChange={(value) =>
-                                setPaymentForm((prev) => ({
-                                  ...prev,
-                                  paymentMethodId: value,
-                                }))
-                              }
-                            />
-
-                            <label className="block md:col-span-2">
-                              <span className="field-label">Not</span>
-                              <input
-                                className="input-field"
-                                value={paymentForm.description}
-                                onChange={(event) =>
-                                  setPaymentForm((prev) => ({
-                                    ...prev,
-                                    description: event.target.value,
-                                  }))
-                                }
-                              />
-                            </label>
-
-                            <button className="btn-primary md:col-span-2" disabled={savingAction}>
-                              {savingAction ? "Kaydediliyor..." : "Ödeme Gir"}
-                            </button>
-                          </form>
-                        )}
-                      </>
-                    )}
-
-                    {activeAction === "ADJUSTMENT" && (
-                      <form onSubmit={submitAdjustment} className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <Field label="Tarih">
-                          <input
-                            className="input-field"
-                            type="date"
-                            value={adjustmentForm.movementDate}
-                            onChange={(event) =>
-                              setAdjustmentForm((prev) => ({
-                                ...prev,
-                                movementDate: event.target.value,
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <Field label="Tutar">
-                          <input
-                            className="input-field"
-                            type="number"
-                            step="0.01"
-                            min="0.01"
-                            value={adjustmentForm.amount}
-                            onChange={(event) =>
-                              setAdjustmentForm((prev) => ({
-                                ...prev,
-                                amount: Number(event.target.value),
-                              }))
-                            }
-                            required
-                          />
-                        </Field>
-
-                        <label className="block md:col-span-2">
-                          <span className="field-label">Açıklama</span>
-                          <input
-                            className="input-field"
-                            value={adjustmentForm.description}
-                            onChange={(event) =>
-                              setAdjustmentForm((prev) => ({
-                                ...prev,
-                                description: event.target.value,
-                              }))
-                            }
-                          />
-                        </label>
-
-                        <button className="btn-primary md:col-span-2" disabled={savingAction}>
-                          {savingAction ? "Kaydediliyor..." : "Düzeltme Kaydet"}
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                </section>
-
-                <section className="rounded-3xl border border-stone-200 bg-white p-5">
-                  <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                      <h4 className="text-lg font-black text-slate-950">Belge ve hareketler</h4>
-                      <p className="text-sm text-slate-500">
-                        Açık belgeler, kapanan belgeler ve tüm hareket geçmişi.
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {detailTabs.map((tab) => (
-                        <button
-                          key={tab.value}
-                          type="button"
-                          onClick={() => setActiveTab(tab.value)}
-                          className={
-                            activeTab === tab.value
-                              ? "rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white"
-                              : "rounded-2xl border border-stone-200 px-4 py-2 text-sm font-black text-slate-700 hover:bg-stone-50"
-                          }
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
+                <div className="mt-5">
                   {activeTab === "OPEN" && (
-                    <div className="space-y-3">
-                      {openDocuments.length === 0 ? (
-                        <div className="empty-state">Açık belge yok.</div>
-                      ) : (
-                        openDocuments.map((document) => (
-                          <DocumentCard
-                            key={document.id}
-                            document={document}
-                            actionLabel={
-                              document.documentType === "INCOME" ? "Tahsilat Gir" : "Ödeme Gir"
-                            }
-                            onAction={() =>
-                              document.documentType === "INCOME"
-                                ? openCollectionAction(document.id)
-                                : openPaymentAction(document.id)
-                            }
-                          />
-                        ))
-                      )}
-                    </div>
+                    <DocumentList
+                      documents={openDocuments}
+                      emptyText="Açık belge yok."
+                      onIncomeAction={openCollectionAction}
+                      onExpenseAction={openPaymentAction}
+                    />
                   )}
 
                   {activeTab === "CLOSED" && (
-                    <div className="space-y-3">
-                      {closedDocuments.length === 0 ? (
-                        <div className="empty-state">Kapanmış belge yok.</div>
-                      ) : (
-                        closedDocuments.map((document) => (
-                          <DocumentCard key={document.id} document={document} />
-                        ))
-                      )}
-                    </div>
+                    <DocumentList documents={closedDocuments} emptyText="Kapanan belge yok." />
                   )}
 
                   {activeTab === "HISTORY" && (
                     <div className="space-y-3">
                       {movements.length === 0 ? (
-                        <div className="empty-state">Hareket geçmişi yok.</div>
+                        <EmptyState text="Hareket geçmişi yok." />
                       ) : (
                         movements.map((movement) => (
                           <MovementCard
@@ -1604,18 +958,375 @@ export function ContactsPage() {
                             movement={movement}
                             deleting={deletingMovementId === movement.id}
                             disabled={savingAction}
-                            onDelete={() => deleteMovement(movement)}
+                            onDelete={() => void deleteMovement(movement)}
                           />
                         ))
                       )}
                     </div>
                   )}
-                </section>
-              </div>
-            )}
-          </section>
+
+                  {activeTab === "INFO" && (
+                    <ContactInfoCard contact={selected} />
+                  )}
+                </div>
+              </section>
+            </>
+          )}
+        </main>
+      </section>
+    </div>
+  );
+}
+
+function ContactListCard({ contact, selected, onSelect }: { contact: Contact; selected: boolean; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={[
+        "w-full rounded-3xl border p-4 text-left transition",
+        selected ? "border-slate-950 bg-slate-950 text-white shadow-lg" : "border-stone-200 bg-white hover:border-orange-200 hover:bg-stone-50",
+      ].join(" ")}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="truncate text-base font-black">{contact.name}</div>
+          <div className={selected ? "mt-1 text-xs font-bold text-slate-300" : "mt-1 text-xs font-bold text-slate-500"}>
+            {contactTypeLabel(contact.contactType)}
+          </div>
         </div>
+        <span className={selected ? "rounded-full bg-white/15 px-3 py-1 text-xs font-black text-white" : balanceBadgeClass(contact.currentBalance)}>
+          {balanceHint(contact.currentBalance)}
+        </span>
       </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <MiniStat label="Alacak" value={formatMoney(contact.openReceivableAmount)} dark={selected} />
+        <MiniStat label="Borç" value={formatMoney(contact.openPayableAmount)} dark={selected} />
+        <MiniStat label="Net" value={formatMoney(contact.currentBalance)} dark={selected} />
+      </div>
+    </button>
+  );
+}
+
+function ContactFormCard({
+  editing,
+  form,
+  saving,
+  onCancel,
+  onSubmit,
+  onChange,
+}: {
+  editing: boolean;
+  form: ContactRequest;
+  saving: boolean;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent) => void;
+  onChange: (value: ContactRequest) => void;
+}) {
+  return (
+    <section className="rounded-[2rem] bg-white p-6 shadow-sm">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <SectionTitle
+          title={editing ? "Cariyi Düzenle" : "Yeni Cari"}
+          description="Cari kartını oluşturun veya mevcut bilgileri güncelleyin."
+        />
+        <button type="button" className="btn-secondary" onClick={onCancel}>
+          Kapat
+        </button>
+      </div>
+
+      <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <label className="block md:col-span-2">
+          <span className="field-label">Cari adı</span>
+          <input
+            className="input-field"
+            value={form.name}
+            onChange={(event) => onChange({ ...form, name: event.target.value })}
+            required
+          />
+        </label>
+
+        <SelectBox
+          label="Cari tipi"
+          value={form.contactType ?? "CUSTOMER"}
+          options={contactTypeOptions}
+          onChange={(value) => onChange({ ...form, contactType: value })}
+        />
+
+        <Field label="Açılış bakiyesi">
+          <input
+            className="input-field"
+            type="number"
+            step="0.01"
+            value={form.openingBalance ?? 0}
+            onChange={(event) => onChange({ ...form, openingBalance: Number(event.target.value) })}
+          />
+        </Field>
+
+        <Field label="Telefon">
+          <input
+            className="input-field"
+            value={form.phone ?? ""}
+            onChange={(event) => onChange({ ...form, phone: event.target.value })}
+          />
+        </Field>
+
+        <Field label="E-posta">
+          <input
+            className="input-field"
+            value={form.email ?? ""}
+            onChange={(event) => onChange({ ...form, email: event.target.value })}
+          />
+        </Field>
+
+        <Field label="Vergi no">
+          <input
+            className="input-field"
+            value={form.taxNumber ?? ""}
+            onChange={(event) => onChange({ ...form, taxNumber: event.target.value })}
+          />
+        </Field>
+
+        <label className="block md:col-span-2">
+          <span className="field-label">Not</span>
+          <textarea
+            className="input-field min-h-24"
+            value={form.notes ?? ""}
+            onChange={(event) => onChange({ ...form, notes: event.target.value })}
+          />
+        </label>
+
+        <button className="btn-primary md:col-span-2" disabled={saving}>
+          {saving ? "Kaydediliyor..." : editing ? "Cariyi Güncelle" : "Cari Oluştur"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function DocumentForm({
+  type,
+  form,
+  categories,
+  saving,
+  submitLabel,
+  onSubmit,
+  onChange,
+}: {
+  type: FinanceDocumentType;
+  form: DocumentDraft;
+  categories: SelectBoxOption<number>[];
+  saving: boolean;
+  submitLabel: string;
+  onSubmit: (event: FormEvent) => void;
+  onChange: (form: DocumentDraft) => void;
+}) {
+  return (
+    <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="md:col-span-2">
+        <h3 className="text-lg font-black text-slate-950">
+          {type === "INCOME" ? "Alacak Belgesi" : "Borç Belgesi"}
+        </h3>
+        <p className="mt-1 text-sm font-semibold text-slate-500">
+          {type === "INCOME"
+            ? "Tahsil edilecek gelir kaydını belge olarak açın."
+            : "Ödenecek gider kaydını belge olarak açın."}
+        </p>
+      </div>
+
+      <Field label="Belge tarihi">
+        <input
+          className="input-field"
+          type="date"
+          value={form.movementDate}
+          onChange={(event) => onChange({ ...form, movementDate: event.target.value })}
+          required
+        />
+      </Field>
+
+      <Field label="Vade tarihi">
+        <input
+          className="input-field"
+          type="date"
+          value={form.dueDate}
+          onChange={(event) => onChange({ ...form, dueDate: event.target.value })}
+        />
+      </Field>
+
+      <SelectBox
+        label="Kategori"
+        value={form.categoryId ?? ""}
+        options={categories}
+        placeholder="Kategori seçin"
+        onChange={(value) => onChange({ ...form, categoryId: value })}
+      />
+
+      <Field label="Tutar">
+        <input
+          className="input-field"
+          type="number"
+          step="0.01"
+          min="0.01"
+          value={form.amount}
+          onChange={(event) => onChange({ ...form, amount: Number(event.target.value) })}
+          required
+        />
+      </Field>
+
+      <label className="block md:col-span-2">
+        <span className="field-label">Açıklama</span>
+        <input
+          className="input-field"
+          value={form.description}
+          onChange={(event) => onChange({ ...form, description: event.target.value })}
+          placeholder={type === "INCOME" ? "Örn. Organizasyon alacağı" : "Örn. Sanatçı ödemesi"}
+        />
+      </label>
+
+      <button className="btn-primary md:col-span-2" disabled={saving}>
+        {saving ? "Kaydediliyor..." : submitLabel}
+      </button>
+    </form>
+  );
+}
+
+function SettlementForm({
+  title,
+  emptyText,
+  documentOptions,
+  accountOptions,
+  paymentMethodOptions,
+  form,
+  saving,
+  submitLabel,
+  onSubmit,
+  onChange,
+}: {
+  title: string;
+  emptyText: string;
+  documentOptions: SelectBoxOption<number>[];
+  accountOptions: SelectBoxOption<number>[];
+  paymentMethodOptions: SelectBoxOption<number>[];
+  form: SettlementDraft;
+  saving: boolean;
+  submitLabel: string;
+  onSubmit: (event: FormEvent) => void;
+  onChange: (form: SettlementDraft) => void;
+}) {
+  if (documentOptions.length === 0) {
+    return <EmptyState text={emptyText} />;
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="md:col-span-2">
+        <h3 className="text-lg font-black text-slate-950">{title}</h3>
+        <p className="mt-1 text-sm font-semibold text-slate-500">
+          Açık belge seçin. İşlem kaydedildiğinde kasa/banka hareketi otomatik oluşur.
+        </p>
+      </div>
+
+      <label className="block md:col-span-2">
+        <SelectBox
+          label="Açık belge"
+          value={form.documentId ?? ""}
+          options={documentOptions}
+          placeholder="Belge seçin"
+          onChange={(value) => onChange({ ...form, documentId: value })}
+        />
+      </label>
+
+      <Field label="Tarih">
+        <input
+          className="input-field"
+          type="date"
+          value={form.movementDate}
+          onChange={(event) => onChange({ ...form, movementDate: event.target.value })}
+          required
+        />
+      </Field>
+
+      <Field label="Tutar">
+        <input
+          className="input-field"
+          type="number"
+          step="0.01"
+          min="0.01"
+          value={form.amount}
+          onChange={(event) => onChange({ ...form, amount: Number(event.target.value) })}
+          required
+        />
+      </Field>
+
+      <SelectBox
+        label="Hesap"
+        value={form.accountId ?? ""}
+        options={accountOptions}
+        placeholder="Hesap seçin"
+        onChange={(value) => onChange({ ...form, accountId: value })}
+      />
+
+      <SelectBox
+        label="Ödeme yöntemi"
+        value={form.paymentMethodId ?? ""}
+        options={paymentMethodOptions}
+        placeholder="Yöntem seçin"
+        onChange={(value) => onChange({ ...form, paymentMethodId: value })}
+      />
+
+      <label className="block md:col-span-2">
+        <span className="field-label">Not</span>
+        <input
+          className="input-field"
+          value={form.description}
+          onChange={(event) => onChange({ ...form, description: event.target.value })}
+        />
+      </label>
+
+      <button className="btn-primary md:col-span-2" disabled={saving}>
+        {saving ? "Kaydediliyor..." : submitLabel}
+      </button>
+    </form>
+  );
+}
+
+function DocumentList({
+  documents,
+  emptyText,
+  onIncomeAction,
+  onExpenseAction,
+}: {
+  documents: FinanceDocument[];
+  emptyText: string;
+  onIncomeAction?: (documentId?: number | null) => void;
+  onExpenseAction?: (documentId?: number | null) => void;
+}) {
+  if (documents.length === 0) return <EmptyState text={emptyText} />;
+
+  return (
+    <div className="space-y-3">
+      {documents.map((document) => (
+        <DocumentCard
+          key={document.id}
+          document={document}
+          actionLabel={
+            isOpenDocument(document.status)
+              ? document.documentType === "INCOME"
+                ? "Tahsilat Al"
+                : "Ödeme Yap"
+              : undefined
+          }
+          onAction={
+            isOpenDocument(document.status)
+              ? () =>
+                  document.documentType === "INCOME"
+                    ? onIncomeAction?.(document.id)
+                    : onExpenseAction?.(document.id)
+              : undefined
+          }
+        />
+      ))}
     </div>
   );
 }
@@ -1629,48 +1340,35 @@ function DocumentCard({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const isIncome = document.documentType === "INCOME";
+
   return (
     <div className="rounded-3xl border border-stone-200 bg-white p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-base font-black text-slate-950">
-              {formatDocumentKind(document.documentType)}
+            <span className={isIncome ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700" : "rounded-full bg-rose-100 px-3 py-1 text-xs font-black text-rose-700"}>
+              {isIncome ? "Alacak Belgesi" : "Borç Belgesi"}
             </span>
-            <span className={documentStatusClass(document.status)}>
-              {documentStatusLabel(document.status)}
-            </span>
+            <span className={documentStatusClass(document.status)}>{documentStatusLabel(document.status)}</span>
           </div>
-
-          <div className="mt-1 text-sm text-slate-500">
-            Belge tarihi: {formatDateLabel(document.issueDate)}
-            {document.dueDate ? ` • Vade: ${formatDateLabel(document.dueDate)}` : ""}
+          <div className="mt-2 text-sm font-semibold text-slate-500">
+            Tarih: {formatDateLabel(document.issueDate)}{document.dueDate ? ` · Vade: ${formatDateLabel(document.dueDate)}` : ""}
           </div>
-
-          {document.description && (
-            <div className="mt-1 text-sm text-slate-500">{document.description}</div>
-          )}
+          {document.description && <div className="mt-1 text-sm font-bold text-slate-700">{document.description}</div>}
         </div>
 
-        {actionLabel && onAction && (
-          <button type="button" className="btn-secondary" onClick={onAction}>
-            {actionLabel}
-          </button>
-        )}
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-4">
-        <MiniStat label="Toplam" value={formatMoney(document.totalAmount)} />
-        <MiniStat
-          label="Kapanan"
-          value={formatMoney(document.settledAmount)}
-        />
-        <MiniStat
-          label="Kalan"
-          value={formatMoney(document.remainingAmount)}
-          highlight
-        />
-        <MiniStat label="Son hareket" value={formatDateLabel(document.lastSettlementDate)} />
+        <div className="text-left md:text-right">
+          <div className="text-xl font-black text-slate-950">{formatMoney(document.remainingAmount)}</div>
+          <div className="mt-1 text-xs font-bold text-slate-400">
+            Toplam {formatMoney(document.totalAmount)} · Kapanan {formatMoney(document.settledAmount)}
+          </div>
+          {actionLabel && onAction && (
+            <button type="button" className="mt-3 rounded-2xl bg-slate-950 px-4 py-2 text-sm font-black text-white" onClick={onAction}>
+              {actionLabel}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1687,57 +1385,56 @@ function MovementCard({
   disabled: boolean;
   onDelete: () => void;
 }) {
+  const isPositive = Number(movement.balanceDelta || 0) > 0;
+
   return (
     <div className="rounded-3xl border border-stone-200 bg-white p-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-black text-slate-950">
+            <span className={isPositive ? "rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700" : "rounded-full bg-rose-100 px-3 py-1 text-xs font-black text-rose-700"}>
               {movementTypeLabel(movement.movementType)}
             </span>
-
-            {movement.documentId != null && (
-              <span className="status-pill bg-slate-100 text-slate-700">Belge</span>
-            )}
-
-            {movement.settlementId != null && (
-              <span className="status-pill bg-emerald-100 text-emerald-800">
-                Tahsilat/Ödeme
-              </span>
-            )}
-
-            {movement.financialTransactionId != null && (
-              <span className="status-pill bg-blue-100 text-blue-800">Finans bağlı</span>
-            )}
+            <span className="text-xs font-black text-slate-400">{formatDateLabel(movement.movementDate)}</span>
           </div>
-
-          <div className="mt-1 text-sm text-slate-500">
-            {formatDateLabel(movement.movementDate)}
-            {movement.description ? ` • ${movement.description}` : ""}
+          <div className="mt-2 text-sm font-semibold text-slate-600">
+            {movement.description || "Açıklama yok"}
           </div>
-
           {movement.remainingDocumentAmount != null && (
-            <div className="mt-2 text-xs font-bold text-slate-400">
-              Kalan belge tutarı: {formatMoney(movement.remainingDocumentAmount)}
+            <div className="mt-1 text-xs font-bold text-slate-400">
+              Belge kalan tutarı: {formatMoney(movement.remainingDocumentAmount)}
             </div>
           )}
         </div>
 
-        <div className="flex flex-col items-start gap-2 text-left lg:items-end lg:text-right">
-          <div className="font-black text-slate-950">{formatMoney(movement.amount)}</div>
-          <div className="text-xs font-bold text-slate-400">
-            Etki: {formatMoney(movement.balanceDelta)}
-          </div>
-
+        <div className="text-left md:text-right">
+          <div className="text-xl font-black text-slate-950">{formatMoney(movement.amount)}</div>
           <button
             type="button"
+            disabled={disabled || deleting}
             onClick={onDelete}
-            disabled={deleting || disabled}
-            className="rounded-2xl bg-red-50 px-3 py-2 text-xs font-black text-red-700 disabled:opacity-60"
+            className="mt-3 rounded-2xl bg-red-50 px-3 py-2 text-xs font-black text-red-700 disabled:opacity-50"
           >
             {deleting ? "Siliniyor..." : "Sil"}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ContactInfoCard({ contact }: { contact: Contact }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <ValueRow label="Cari adı" value={contact.name} />
+      <ValueRow label="Cari tipi" value={contactTypeLabel(contact.contactType)} />
+      <ValueRow label="Telefon" value={contact.phone || "Yok"} />
+      <ValueRow label="E-posta" value={contact.email || "Yok"} />
+      <ValueRow label="Vergi no" value={contact.taxNumber || "Yok"} />
+      <ValueRow label="Açılış bakiyesi" value={formatMoney(contact.openingBalance)} />
+      <div className="rounded-3xl border border-stone-200 bg-white p-4 md:col-span-2">
+        <div className="text-xs font-black uppercase tracking-[0.16em] text-slate-400">Not</div>
+        <div className="mt-2 text-sm font-bold text-slate-700">{contact.notes || "Not yok."}</div>
       </div>
     </div>
   );
@@ -1752,178 +1449,153 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Metric({ title, value }: { title: string; value: string | number }) {
+function Metric({ title, value, hint, tone = "default" }: { title: string; value: ReactNode; hint?: string; tone?: "default" | "good" | "bad" }) {
   return (
-    <div className="metric-card">
-      <div className="metric-label">{title}</div>
-      <div className="metric-value">{value}</div>
-    </div>
-  );
-}
-
-function SummaryCard({
-  title,
-  value,
-  hint,
-}: {
-  title: string;
-  value: string | number;
-  hint: string;
-}) {
-  return (
-    <div className="rounded-3xl border border-stone-200 bg-white p-4">
-      <div className="font-black text-slate-950">{title}</div>
-      <div className="mt-2 text-2xl font-black text-slate-950">{value}</div>
-      <div className="mt-1 text-sm text-slate-500">{hint}</div>
-    </div>
-  );
-}
-
-function MiniStat({
-  label,
-  value,
-  dark = false,
-  highlight = false,
-}: {
-  label: string;
-  value: string | number;
-  dark?: boolean;
-  highlight?: boolean;
-}) {
-  return (
-    <div
-      className={
-        dark
-          ? "rounded-2xl bg-white/10 px-3 py-3"
-          : highlight
-            ? "rounded-2xl bg-orange-50 px-3 py-3"
-            : "rounded-2xl bg-stone-50 px-3 py-3"
-      }
-    >
-      <div
-        className={
-          dark
-            ? "text-xs font-bold uppercase tracking-[0.18em] text-slate-200"
-            : highlight
-              ? "text-xs font-bold uppercase tracking-[0.18em] text-orange-700"
-              : "text-xs font-bold uppercase tracking-[0.18em] text-slate-400"
-        }
-      >
-        {label}
-      </div>
-      <div
-        className={
-          dark
-            ? "mt-1 text-sm font-black text-white"
-            : highlight
-              ? "mt-1 text-sm font-black text-orange-900"
-              : "mt-1 text-sm font-black text-slate-950"
-        }
-      >
+    <div className="rounded-[2rem] bg-white p-5 shadow-sm">
+      <div className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">{title}</div>
+      <div className={tone === "good" ? "mt-3 text-2xl font-black text-emerald-700" : tone === "bad" ? "mt-3 text-2xl font-black text-rose-700" : "mt-3 text-2xl font-black text-slate-950"}>
         {value}
       </div>
+      {hint && <div className="mt-1 text-xs font-semibold text-slate-500">{hint}</div>}
+    </div>
+  );
+}
+
+function InfoCard({ title, value, hint }: { title: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="rounded-3xl border border-stone-200 bg-white p-4">
+      <div className="text-sm font-black text-slate-950">{title}</div>
+      <div className="mt-2 text-2xl font-black text-slate-950">{value}</div>
+      {hint && <div className="mt-1 text-sm font-semibold text-slate-500">{hint}</div>}
+    </div>
+  );
+}
+
+function MiniStat({ label, value, dark = false }: { label: string; value: ReactNode; dark?: boolean }) {
+  return (
+    <div className={dark ? "rounded-2xl bg-white/10 p-2" : "rounded-2xl bg-stone-50 p-2"}>
+      <div className={dark ? "text-[10px] font-black uppercase text-slate-300" : "text-[10px] font-black uppercase text-slate-400"}>{label}</div>
+      <div className={dark ? "mt-1 truncate text-xs font-black text-white" : "mt-1 truncate text-xs font-black text-slate-800"}>{value}</div>
+    </div>
+  );
+}
+
+function FilterButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={active ? "rounded-2xl bg-slate-950 px-3 py-2 text-xs font-black text-white" : "rounded-2xl bg-stone-100 px-3 py-2 text-xs font-black text-slate-700"}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SectionTitle({ title, description }: { title: string; description: string }) {
+  return (
+    <div>
+      <h2 className="text-xl font-black text-slate-950">{title}</h2>
+      <p className="mt-1 text-sm font-semibold text-slate-500">{description}</p>
+    </div>
+  );
+}
+
+function ValueRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-3xl border border-stone-200 bg-white p-4">
+      <div className="text-xs font-black uppercase tracking-[0.16em] text-slate-400">{label}</div>
+      <div className="mt-2 text-sm font-black text-slate-950">{value}</div>
+    </div>
+  );
+}
+
+function EmptyState({ text }: { text: string }) {
+  return (
+    <div className="rounded-3xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm font-bold text-slate-500">
+      {text}
     </div>
   );
 }
 
 function balanceHint(amount?: number | null) {
-  if (Number(amount || 0) > 0) return "Alacak var";
-  if (Number(amount || 0) < 0) return "Borç var";
+  const numericAmount = Number(amount || 0);
+  if (numericAmount > 0) return "Alacaklı";
+  if (numericAmount < 0) return "Borçlu";
   return "Dengede";
 }
 
 function balanceBadgeClass(amount?: number | null) {
-  if (Number(amount || 0) > 0) return "status-pill bg-emerald-100 text-emerald-800";
-  if (Number(amount || 0) < 0) return "status-pill bg-amber-100 text-amber-800";
-  return "status-pill bg-slate-100 text-slate-700";
+  const numericAmount = Number(amount || 0);
+  if (numericAmount > 0) return "rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700";
+  if (numericAmount < 0) return "rounded-full bg-rose-100 px-3 py-1 text-xs font-black text-rose-700";
+  return "rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600";
 }
 
 function contactTypeLabel(value: ContactType) {
-  return contactTypeOptions.find((item) => item.value === value)?.label ?? value;
+  const labels: Record<ContactType, string> = {
+    CUSTOMER: "Müşteri",
+    SUPPLIER: "Tedarikçi",
+    ARTIST: "Sanatçı",
+    EMPLOYEE: "Personel",
+    OTHER: "Diğer",
+  };
+
+  return labels[value] ?? value;
 }
 
 function movementTypeLabel(value: ContactMovementType) {
   const labels: Record<ContactMovementType, string> = {
-    RECEIVABLE: "Alacak",
+    RECEIVABLE: "Alacak Belgesi",
     COLLECTION: "Tahsilat",
-    PAYABLE: "Borç",
+    PAYABLE: "Borç Belgesi",
     PAYMENT: "Ödeme",
     ADJUSTMENT: "Düzeltme",
   };
-  return labels[value];
+
+  return labels[value] ?? value;
 }
 
-function documentStatusLabel(value: FinanceDocumentStatus) {
-  const labels: Record<FinanceDocumentStatus, string> = {
-    OPEN: "Açık",
-    PARTIALLY_SETTLED: "Kısmi kapandı",
-    SETTLED: "Kapandı",
-    VOIDED: "İptal",
-  };
-  return labels[value];
+function documentStatusLabel(value?: FinanceDocumentStatus | null) {
+  switch (value) {
+    case "OPEN":
+      return "Açık";
+    case "PARTIALLY_SETTLED":
+      return "Kısmi Kapandı";
+    case "SETTLED":
+      return "Kapandı";
+    case "VOIDED":
+      return "İptal";
+    default:
+      return "Bilinmiyor";
+  }
 }
 
-function documentStatusClass(value: FinanceDocumentStatus) {
-  if (value === "OPEN") return "status-pill bg-amber-100 text-amber-800";
-  if (value === "PARTIALLY_SETTLED") return "status-pill bg-blue-100 text-blue-800";
-  if (value === "SETTLED") return "status-pill bg-emerald-100 text-emerald-800";
-  return "status-pill bg-red-100 text-red-800";
+function documentStatusClass(value?: FinanceDocumentStatus | null) {
+  switch (value) {
+    case "OPEN":
+      return "rounded-full bg-amber-100 px-3 py-1 text-xs font-black text-amber-700";
+    case "PARTIALLY_SETTLED":
+      return "rounded-full bg-blue-100 px-3 py-1 text-xs font-black text-blue-700";
+    case "SETTLED":
+      return "rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-700";
+    case "VOIDED":
+      return "rounded-full bg-red-100 px-3 py-1 text-xs font-black text-red-700";
+    default:
+      return "rounded-full bg-slate-100 px-3 py-1 text-xs font-black text-slate-600";
+  }
 }
 
-function formatDocumentKind(type: FinanceDocumentType) {
-  return type === "INCOME" ? "Alacak" : "Borç";
-}
-
-function actionTitle(action: ActionMode) {
-  const labels: Record<ActionMode, string> = {
-    RECEIVABLE: "Alacak oluştur",
-    PAYABLE: "Borç oluştur",
-    COLLECTION: "Tahsilat gir",
-    PAYMENT: "Ödeme gir",
-    ADJUSTMENT: "Düzeltme",
-  };
-  return labels[action];
-}
-
-function actionDescription(action: ActionMode) {
-  const labels: Record<ActionMode, string> = {
-    RECEIVABLE: "Cariye yeni bir alacak belgesi açın.",
-    PAYABLE: "Cariye yeni bir borç belgesi açın.",
-    COLLECTION: "Açık alacak belgesinden tahsilat alın.",
-    PAYMENT: "Açık borç belgesine ödeme girin.",
-    ADJUSTMENT: "Belgesiz manuel bakiye düzeltmesi yapın.",
-  };
-  return labels[action];
-}
-
-function operationGroupText(value?: string | null) {
-  const labels: Record<string, string> = {
-    GENERAL_EXPENSE: "Genel gider",
-    FIXED_STAFF: "Sabit personel",
-    EXTRA_STAFF: "Ek personel",
-    INVENTORY_CONSUMPTION: "Stok tüketim",
-    INVENTORY_WASTE: "Stok fire",
-    CURRENT_ACCOUNT: "Cari",
-    RESERVATION_DEPOSIT: "Rezervasyon kaporası",
-    RESERVATION_BALANCE: "Rezervasyon kalan ödeme",
-    EVENT_REVENUE: "Etkinlik geliri",
-    EVENT_EXPENSE: "Etkinlik gideri",
-    OTHER: "Diğer",
-  };
-
-  return value ? labels[value] ?? value : "";
+function isOpenDocument(status?: FinanceDocumentStatus | null) {
+  return status === "OPEN" || status === "PARTIALLY_SETTLED";
 }
 
 function formatDateLabel(value?: string | null) {
   if (!value) return "-";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return value;
-
-  return new Intl.DateTimeFormat("tr-TR").format(date);
+  return new Intl.DateTimeFormat("tr-TR").format(new Date(value));
 }
 
 function blankToNull(value?: string | null) {
-  return value && value.trim() ? value.trim() : null;
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
 }

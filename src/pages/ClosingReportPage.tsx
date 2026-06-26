@@ -184,6 +184,41 @@ export function ClosingReportPage() {
   const accrualBasisProfit = report?.accrualBasisProfit ?? Number(totalAccruedRevenueAmount || 0) - Number(totalAccruedCostAmount || 0);
   const cashProfitTone = cashBasisProfit < 0 ? "text-rose-700" : "text-emerald-700";
   const accrualProfitTone = accrualBasisProfit < 0 ? "text-rose-700" : "text-emerald-700";
+  const reportReady = inventoryFinalized && allFinalized && servicePayoutClosed;
+  const reportStatus = report ? "Rapor oluşturuldu" : reportReady ? "Rapor hazır" : "Eksikler var";
+
+  const closingSteps = [
+    {
+      title: "Stok ve fire",
+      description: inventoryRows.length === 0
+        ? "Stoklu tüketim planı yok"
+        : inventoryFinalized
+          ? "Kontrol tamamlandı"
+          : `${inventoryPendingCount} ürün bekliyor`,
+      done: inventoryFinalized,
+    },
+    {
+      title: "Giderler",
+      description: allFinalized
+        ? "Giderler kesinleşti"
+        : `${pendingCount} kalem bekliyor`,
+      done: allFinalized,
+    },
+    {
+      title: "Servis hakedişi",
+      description: servicePayout?.closingStatus === "SKIPPED"
+        ? "Servis yok"
+        : servicePayoutClosed
+          ? "Hakediş kesinleşti"
+          : "Doğrulama bekliyor",
+      done: servicePayoutClosed,
+    },
+    {
+      title: "Kapanış raporu",
+      description: reportStatus,
+      done: Boolean(report),
+    },
+  ];
 
   const updateInventoryLocal = (rowId: number, patch: Partial<EventInventoryReconciliation>) => {
     setInventoryRows((rows) => rows.map((row) => row.id === rowId ? { ...row, ...patch } : row));
@@ -224,7 +259,7 @@ export function ClosingReportPage() {
     }
   };
 
-    const finalizeInventory = async () => {
+  const finalizeInventory = async () => {
     setLoading(true);
     setError("");
     try {
@@ -238,19 +273,11 @@ export function ClosingReportPage() {
   };
 
   const updateLocal = (costId: number, patch: Partial<EventCostRealization>) => {
-    setCosts((rows) =>
-      rows.map((row) => {
-        if (row.id !== costId) return row;
-        const next = { ...row, ...patch };
-        return {
-          ...next,
-          actualTotalCost:
-            next.verificationStatus === "NOT_INCURRED"
-              ? 0
-              : Number(next.actualUnitCost || 0) * Number(next.actualQuantity || 0),
-        };
-      })
-    );
+    setCosts((rows) => rows.map((row) => {
+      if (row.id !== costId) return row;
+      const next = { ...row, ...patch };
+      return { ...next, actualTotalCost: next.verificationStatus === "NOT_INCURRED" ? 0 : Number(next.actualUnitCost || 0) * Number(next.actualQuantity || 0) };
+    }));
   };
 
   const saveCost = async (row: EventCostRealization) => {
@@ -267,7 +294,7 @@ export function ClosingReportPage() {
         financialCategoryId: row.paymentStatus === "PAID" ? row.financialCategoryId : null,
         contactId: row.contactId || null,
         transactionDate: row.transactionDate || today(),
-        notes: row.notes || null,
+        notes: row.notes || null
       });
       await load();
     } catch (err) {
@@ -282,12 +309,7 @@ export function ClosingReportPage() {
     setLoading(true);
     setError("");
     try {
-      await costApi.createClosingCost(id, {
-        ...newCost,
-        actualUnitCost: Number(newCost.actualUnitCost),
-        actualQuantity: Number(newCost.actualQuantity),
-        notes: newCost.notes || null,
-      });
+      await costApi.createClosingCost(id, { ...newCost, actualUnitCost: Number(newCost.actualUnitCost), actualQuantity: Number(newCost.actualQuantity), notes: newCost.notes || null });
       setNewCost({ costCategoryId: costCategories[0]?.id || 0, name: "", actualUnitCost: 0, actualQuantity: 1, notes: "" });
       await load();
     } catch (err) {
@@ -323,7 +345,7 @@ export function ClosingReportPage() {
         paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
         categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
         paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
-        notes: servicePayout.notes || null,
+        notes: servicePayout.notes || null
       });
       await load();
     } catch (err) {
@@ -346,7 +368,7 @@ export function ClosingReportPage() {
         paymentMethodId: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentMethodId : null,
         categoryId: servicePayout.totalServiceAmount > 0 ? servicePayout.categoryId : null,
         paymentDate: servicePayout.paymentStatus === "PAID" ? servicePayout.paymentDate : null,
-        notes: servicePayout.notes || null,
+        notes: servicePayout.notes || null
       });
       await staffApi.finalizeClosingPayout(id);
       await load();
@@ -366,7 +388,7 @@ export function ClosingReportPage() {
         accountId: servicePayout.accountId,
         paymentMethodId: servicePayout.paymentMethodId,
         categoryId: servicePayout.categoryId,
-        paymentDate: servicePayout.paymentDate,
+        paymentDate: servicePayout.paymentDate
       });
       await load();
     } catch (err) {
@@ -393,32 +415,48 @@ export function ClosingReportPage() {
 
   return (
     <div className="page-stack">
-      <div className="page-heading">
-        <div>
-          <div className="eyebrow">Etkinlik Kapanışı</div>
-          <h2 className="page-title">Giderleri doğrula ve etkinliği kapat</h2>
-          <p className="page-subtitle">Tahmini maliyetleri koruyun, gerceklesen miktarlari teyit edin ve odenen giderleri finansa aktararak nihai kari hesaplayin.</p>
+      <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="eyebrow">Etkinlik Kapanışı</div>
+            <h2 className="page-title">Gün sonu kapatma akışı</h2>
+            <p className="page-subtitle max-w-3xl">
+              Stok, gider, servis hakedişi ve finans durumunu kontrol ederek etkinliğin kapanış raporunu tamamlayın.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Link to={`/events/${id}`} className="btn-secondary">
+              Etkinlik detayına dön
+            </Link>
+            {report && (
+              <Link to="/reports" className="btn-primary">
+                Gün Sonu Raporuna Git
+              </Link>
+            )}
+          </div>
         </div>
-        <Link to={`/events/${id}`} className="btn-secondary">Etkinlik detayina don</Link>
+
+        <ClosingProgress steps={closingSteps} />
+
+        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-4">
+          <Metric title="Tahmini maliyet" value={formatMoney(estimatedTotal)} />
+          <Metric title="Gerçekleşen maliyet" value={formatMoney(actualTotalWithService)} />
+          <Metric title="Maliyet farkı" value={formatMoney(actualTotalWithService - estimatedTotal)} />
+          <Metric title="Bekleyen kalem" value={pendingCount} />
+        </div>
       </div>
 
       {error && <p className="error-box">{error}</p>}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <Metric title="Tahmini maliyet" value={formatMoney(estimatedTotal)} />
-        <Metric title="Gerçekleşen maliyet" value={formatMoney(actualTotalWithService)} />
-        <Metric title="Maliyet farkı" value={formatMoney(actualTotalWithService - estimatedTotal)} />
-        <Metric title="Bekleyen kalem" value={pendingCount} />
-      </div>
-
       <section className="section-card">
-        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h3 className="text-xl font-black">1. Stok ve fire doğrulaması</h3>
-            <p className="text-sm text-slate-500">Gerçek tüketimi girin. Siseli urunler tam siseye yuvarlanir ve kalan miktar otomatik fire olur.</p>
-          </div>
-          <span className={pillClass(inventoryFinalized ? "PAID" : "PENDING")}>{inventoryFinalized ? "Stok kilitlendi" : `${inventoryPendingCount} urun bekliyor`}</span>
-        </div>
+        <StepHeader
+          number="1"
+          title="Stok ve fire kontrolü"
+          description="Gerçek tüketimi girin. Şişeli ürünlerde stoktan düşülecek miktar ve fire otomatik hesaplanır."
+          status={inventoryFinalized ? "Tamamlandı" : `${inventoryPendingCount} ürün bekliyor`}
+          done={inventoryFinalized}
+        />
 
         {inventoryRows.length === 0 ? <div className="empty-state">Bu etkinlik için stoklu tüketim planı yok.</div> : <div className="space-y-4">
           {inventoryRows.map((row) => {
@@ -455,13 +493,13 @@ export function ClosingReportPage() {
       </section>
 
       <section className="section-card">
-        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h3 className="text-xl font-black">2. Gider doğrulaması</h3>
-            <p className="text-sm text-slate-500">Her kalemde gerçekleşen birim fiyat, miktar, durum ve ödeme bilgisini kaydedin.</p>
-          </div>
-          <span className={pillClass(allFinalized ? "PAID" : "PENDING")}>{allFinalized ? "Giderler kilitlendi" : `${pendingCount} kalem bekliyor`}</span>
-        </div>
+        <StepHeader
+          number="2"
+          title="Gider kontrolü"
+          description="Planlanan giderleri gerçek tutarlarla karşılaştırın, ödenen ve bekleyen giderleri netleştirin."
+          status={allFinalized ? "Tamamlandı" : `${pendingCount} kalem bekliyor`}
+          done={allFinalized}
+        />
 
         <div className="space-y-4">
           {costs.map((row) => (
@@ -493,10 +531,10 @@ export function ClosingReportPage() {
         </div>
 
         {!allFinalized && <div className="mt-6 border-t border-stone-200 pt-5">
-          <h4 className="text-lg font-black">Planlanmamis gider ekle</h4>
+          <h4 className="text-lg font-black">Planlanmamış gider ekle</h4>
           <form onSubmit={createUnexpectedCost} className="form-grid mt-3">
             <Field label="Kategori"><select className="input-field" value={newCost.costCategoryId} onChange={(e) => setNewCost({ ...newCost, costCategoryId: Number(e.target.value) })}>{costCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
-            <Field label="Gider adi"><input className="input-field" value={newCost.name} onChange={(e) => setNewCost({ ...newCost, name: e.target.value })} required /></Field>
+            <Field label="Gider adı"><input className="input-field" value={newCost.name} onChange={(e) => setNewCost({ ...newCost, name: e.target.value })} required /></Field>
             <Field label="Birim fiyat"><input className="input-field" type="number" min="0" step="0.01" value={newCost.actualUnitCost} onChange={(e) => setNewCost({ ...newCost, actualUnitCost: Number(e.target.value) })} required /></Field>
             <Field label="Miktar"><input className="input-field" type="number" min="0" step="0.01" value={newCost.actualQuantity} onChange={(e) => setNewCost({ ...newCost, actualQuantity: Number(e.target.value) })} required /></Field>
             <button className="btn-secondary xl:col-span-4" disabled={loading}>Ek gideri listeye ekle</button>
@@ -507,19 +545,23 @@ export function ClosingReportPage() {
       </section>
 
       <section className="section-card">
-        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h3 className="text-xl font-black">3. Servis hakedişi</h3>
-            <p className="text-sm text-slate-500">Gerçekleşen servis havuzunu etkinlikte seçilmiş personele servis puanlarıyla otomatik dağıtın.</p>
-          </div>
-          <span className={pillClass(servicePayoutClosed ? "PAID" : "PENDING")}>
-            {servicePayout?.closingStatus === "SKIPPED" ? "Servis yok" : servicePayout?.closingStatus === "FINALIZED" ? "Hakediş kilitlendi" : "Doğrulama bekliyor"}
-          </span>
-        </div>
+        <StepHeader
+          number="3"
+          title="Servis hakedişi"
+          description="Servis tutarını personele puanlarına göre dağıtın ve kesinleştirin."
+          status={
+            servicePayout?.closingStatus === "SKIPPED"
+              ? "Servis yok"
+              : servicePayoutClosed
+                ? "Kesinleşti"
+                : "Doğrulama bekliyor"
+          }
+          done={servicePayoutClosed}
+        />
 
         {!servicePayout ? <div className="empty-state">Servis hakedişi bilgisi yüklenemedi.</div> : <>
           <div className="rounded-3xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-            Servis hakedişleri kesinleştir edildiğinde personel carilerine borç belgesi olarak açılır. Ödeme yapıldıkça bu belgeler kapanır.
+            Servis hakedişleri finalize edildiğinde personel carilerine borç belgesi olarak açılır. Ödeme yapıldıkça bu belgeler kapanır.
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
@@ -565,7 +607,7 @@ export function ClosingReportPage() {
                         {item.contactName ? `Cari: ${item.contactName}` : "Cari bağlantısı yok"}
                       </div>
                       <div className="mt-2 flex flex-wrap gap-2">
-                        <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-slate-700">{hasDocument ? "Belge olusturuldu" : "Eski kayit"}</span>
+                        <span className="rounded-full bg-stone-100 px-3 py-1 text-xs font-bold text-slate-700">{hasDocument ? "Belge oluşturuldu" : "Eski kayıt"}</span>
                         {item.paymentSettlementId ? <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">Ödeme işlendi</span> : null}
                         {remainingAmount > 0 ? <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-700">Kalan ödeme var</span> : null}
                         <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-700">{statusLabel}</span>
@@ -595,7 +637,7 @@ export function ClosingReportPage() {
 
           {servicePayout.closingStatus === "FINALIZED" && servicePayout.paymentStatus === "UNPAID" && <div className="mt-6 rounded-3xl border border-amber-200 bg-amber-50 p-5">
             <h4 className="font-black text-amber-950">Bekleyen servis ödemesi</h4>
-            <p className="mt-1 text-sm text-amber-800">Hakediş maliyete dahil edildi. Ödeme yapıldığında finans hareketini buradan oluşturun.</p>
+            <p className="mt-1 text-sm text-amber-800">Hakediş maliyete dahil edildi. Ödeme yapıldığında finans hareketini buradan oluştürün.</p>
             <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
               <Field label="Hesap"><select className="input-field" value={servicePayout.accountId ?? ""} onChange={(event) => setServicePayout({ ...servicePayout, accountId: Number(event.target.value) || null })}>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</select></Field>
               <Field label="Ödeme yöntemi"><select className="input-field" value={servicePayout.paymentMethodId ?? ""} onChange={(event) => setServicePayout({ ...servicePayout, paymentMethodId: Number(event.target.value) || null })}>{paymentMethods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}</select></Field>
@@ -608,14 +650,51 @@ export function ClosingReportPage() {
       </section>
 
       <section className="section-card">
-        <div className="mb-4"><h3 className="text-xl font-black">4. Kapanış raporu</h3><p className="text-sm text-slate-500">Rapor yalnızca stok, giderler ve servis hakedişi doğrulanıp kilitlendikten sonra nihai gelir, maliyet ve kârı kaydeder.</p></div>
+        <StepHeader
+          number="4"
+          title="Kapanış raporu"
+          description="Tüm kontroller tamamlandıktan sonra nihai kapanış raporunu oluştürün veya güncelleyin."
+          status={report ? "Rapor oluşturuldu" : reportReady ? "Hazır" : "Eksikler var"}
+          done={Boolean(report)}
+        />
+
+        {!reportReady && (
+          <div className="mb-5 rounded-3xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
+            Rapor oluşturmadan önce stok, gider ve servis hakedişi adımlarını tamamlayın.
+          </div>
+        )}
+
         <form onSubmit={submitReport} className="space-y-4">
-          <Field label="Rapor notu"><textarea className="input-field min-h-28" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-          <button className="btn-primary" disabled={loading || !allFinalized || !servicePayoutClosed}>{report ? "Raporu yeniden hesapla" : "Nihai raporu oluştur"}</button>
+          <Field label="Kapanış notu">
+            <textarea
+              className="input-field min-h-28"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Kapanışla ilgili notları buraya yazabilirsiniz."
+            />
+          </Field>
+
+          <button className="btn-primary" disabled={loading || !allFinalized || !servicePayoutClosed}>
+            {report ? "Raporu yeniden hesapla" : "Nihai raporu oluştur"}
+          </button>
         </form>
       </section>
 
       {report && <>
+        <section className="rounded-[2rem] border border-emerald-200 bg-emerald-50 p-5">
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h3 className="text-xl font-black text-emerald-950">Kapanış raporu hazır</h3>
+              <p className="text-sm font-semibold text-emerald-800">
+                Aşağıdaki özet, etkinliğin nakit ve tahakkuk bazlı sonucunu gösterir.
+              </p>
+            </div>
+            <Link to="/reports" className="btn-success">
+              Gün Sonu Raporunu Aç
+            </Link>
+          </div>
+        </section>
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <Metric title="Gerçek kişi" value={report.actualGuestCount} />
           <Metric title="Tahsil edilen" value={formatMoney(collectedRevenueAmount)} />
@@ -657,8 +736,80 @@ export function ClosingReportPage() {
             </div>
           </div>
         </section>
-        <section className="section-card"><h3 className="mb-4 text-xl font-black">Tahmin ve gerceklesen</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Kalem</th><th>Tahmini</th><th>Gerceklesen</th><th>Fark</th></tr></thead><tbody><tr><td>Gelir</td><td>{formatMoney(report.estimatedTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue - report.estimatedTotalRevenue)}</td></tr><tr><td>Maliyet</td><td>{formatMoney(report.estimatedTotalCost)}</td><td>{formatMoney(report.actualTotalCost)}</td><td>{formatMoney(report.actualTotalCost - report.estimatedTotalCost)}</td></tr><tr><td>Kar</td><td>{formatMoney(report.estimatedProfit)}</td><td>{formatMoney(report.actualProfit)}</td><td>{formatMoney(report.profitDifference)}</td></tr></tbody></table></div></section>
+        <section className="section-card"><h3 className="mb-4 text-xl font-black">Tahmin ve gerçekleşen</h3><div className="data-table-wrap"><table className="data-table"><thead><tr><th>Kalem</th><th>Tahmini</th><th>Gerçekleşen</th><th>Fark</th></tr></thead><tbody><tr><td>Gelir</td><td>{formatMoney(report.estimatedTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue)}</td><td>{formatMoney(report.actualTotalRevenue - report.estimatedTotalRevenue)}</td></tr><tr><td>Maliyet</td><td>{formatMoney(report.estimatedTotalCost)}</td><td>{formatMoney(report.actualTotalCost)}</td><td>{formatMoney(report.actualTotalCost - report.estimatedTotalCost)}</td></tr><tr><td>Kâr</td><td>{formatMoney(report.estimatedProfit)}</td><td>{formatMoney(report.actualProfit)}</td><td>{formatMoney(report.profitDifference)}</td></tr></tbody></table></div></section>
       </>}
+    </div>
+  );
+}
+
+function ClosingProgress({
+  steps,
+}: {
+  steps: Array<{ title: string; description: string; done: boolean }>;
+}) {
+  return (
+    <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+      {steps.map((step, index) => (
+        <div
+          key={step.title}
+          className={`rounded-3xl border px-4 py-4 ${
+            step.done
+              ? "border-emerald-200 bg-emerald-50"
+              : "border-amber-200 bg-amber-50"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-black text-slate-700">
+              {index + 1}. adım
+            </span>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-black ${
+                step.done
+                  ? "bg-emerald-100 text-emerald-700"
+                  : "bg-amber-100 text-amber-700"
+              }`}
+            >
+              {step.done ? "Tamamlandı" : "Bekliyor"}
+            </span>
+          </div>
+          <div className="mt-3 text-base font-black text-slate-950">{step.title}</div>
+          <div className="mt-1 text-sm font-semibold text-slate-600">{step.description}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StepHeader({
+  number,
+  title,
+  description,
+  status,
+  done,
+}: {
+  number: string;
+  title: string;
+  description: string;
+  status: string;
+  done: boolean;
+}) {
+  return (
+    <div className="mb-5 flex flex-col gap-3 border-b border-stone-200 pb-5 md:flex-row md:items-start md:justify-between">
+      <div className="flex gap-4">
+        <div
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-sm font-black ${
+            done ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-700"
+          }`}
+        >
+          {number}
+        </div>
+        <div>
+          <h3 className="text-xl font-black text-slate-950">{title}</h3>
+          <p className="mt-1 text-sm font-semibold text-slate-500">{description}</p>
+        </div>
+      </div>
+
+      <span className={pillClass(done ? "PAID" : "PENDING")}>{status}</span>
     </div>
   );
 }
