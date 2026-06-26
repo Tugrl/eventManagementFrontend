@@ -445,15 +445,15 @@ export function DepositTrackingPage() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl bg-white p-6 shadow-sm">
+      <section className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.3em] text-orange-500">
               Rezervasyon / Kapora
             </p>
-            <h1 className="mt-2 text-3xl font-black text-slate-950">Rezervasyonlar</h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Rezervasyon alın, kapora girin ve günlük misafir akışını takip edin.
+            <h1 className="mt-2 text-3xl font-black text-slate-950">Kapora Takibi</h1>
+            <p className="mt-1 text-sm font-semibold text-slate-500">
+              Gelen rezervasyonları kaydedin, kapora bekleyenleri görün ve ödemeleri tek yerden takip edin.
             </p>
           </div>
 
@@ -490,11 +490,11 @@ export function DepositTrackingPage() {
       </section>
 
       <section className="grid gap-6 xl:grid-cols-2">
-        <div className="rounded-3xl bg-white p-5 shadow-sm">
+        <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-black text-slate-950">Hızlı Rezervasyon Kaydı</h2>
             <p className="text-sm text-slate-500">
-              Telefon, WhatsApp veya elden gelen rezervasyonu bu ekrandan çıkmadan kaydedin.
+              Yeni rezervasyonu buradan oluşturun. Alan kutuları özellikle belirginleştirildi; kayıt sonrası listede kapora durumunu takip edin.
             </p>
           </div>
 
@@ -517,7 +517,7 @@ export function DepositTrackingPage() {
 
             <Field label="Müşteri Adı">
               <input
-                className="input"
+                className="input-field"
                 value={reservationForm.customerName}
                 onChange={(e) =>
                   setReservationForm({
@@ -531,7 +531,7 @@ export function DepositTrackingPage() {
 
             <Field label="Telefon">
               <input
-                className="input"
+                className="input-field"
                 value={reservationForm.customerPhone}
                 onChange={(e) =>
                   setReservationForm({
@@ -557,7 +557,7 @@ export function DepositTrackingPage() {
 
             <Field label="Kişi Sayısı">
               <input
-                className="input"
+                className="input-field"
                 type="number"
                 min="1"
                 value={reservationForm.guestCount}
@@ -573,7 +573,7 @@ export function DepositTrackingPage() {
 
             <Field label="Masa">
               <input
-                className="input"
+                className="input-field"
                 value={reservationForm.tableNumber || ""}
                 onChange={(e) =>
                   setReservationForm({
@@ -586,7 +586,7 @@ export function DepositTrackingPage() {
 
             <Field label="E-posta">
               <input
-                className="input"
+                className="input-field"
                 type="email"
                 value={reservationForm.customerEmail || ""}
                 onChange={(e) =>
@@ -619,7 +619,7 @@ export function DepositTrackingPage() {
             <div className="md:col-span-2">
               <Field label="Not">
                 <textarea
-                  className="input min-h-24"
+                  className="input-field min-h-24"
                   value={reservationForm.notes || ""}
                   onChange={(e) =>
                     setReservationForm({
@@ -642,7 +642,7 @@ export function DepositTrackingPage() {
           </form>
         </div>
 
-        <div className="rounded-3xl bg-white p-5 shadow-sm">
+        <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
           <div className="mb-5">
             <h2 className="text-lg font-black text-slate-950">Kapora / Ödeme Ekle</h2>
             <p className="text-sm text-slate-500">
@@ -676,7 +676,7 @@ export function DepositTrackingPage() {
 
             <Field label="Tutar">
               <input
-                className="input"
+                className="input-field"
                 type="number"
                 min="0"
                 step="0.01"
@@ -693,7 +693,7 @@ export function DepositTrackingPage() {
 
             <Field label="Tarih">
               <input
-                className="input"
+                className="input-field"
                 type="date"
                 value={paymentForm.paymentDate}
                 onChange={(e) =>
@@ -720,7 +720,7 @@ export function DepositTrackingPage() {
 
             <Field label="Banka / Dekont No">
               <input
-                className="input"
+                className="input-field"
                 value={paymentForm.bankReference || ""}
                 onChange={(e) =>
                   setPaymentForm({
@@ -734,7 +734,7 @@ export function DepositTrackingPage() {
             <div className="md:col-span-2">
               <Field label="Açıklama">
                 <input
-                  className="input"
+                  className="input-field"
                   value={paymentForm.description || ""}
                   onChange={(e) =>
                     setPaymentForm({
@@ -794,11 +794,11 @@ export function DepositTrackingPage() {
         </div>
       </section>
 
-      <section className="rounded-3xl bg-white p-5 shadow-sm">
+      <section className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
         <div className="mb-5 grid gap-4 lg:grid-cols-5">
           <Field label="Gün">
             <input
-              className="input"
+              className="input-field"
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
@@ -830,7 +830,7 @@ export function DepositTrackingPage() {
 
           <Field label="Ara">
             <input
-              className="input"
+              className="input-field"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Müşteri, telefon, etkinlik"
@@ -965,7 +965,7 @@ export function DepositTrackingPage() {
 
 function Metric({ title, value }: { title: string; value: string | number }) {
   return (
-    <div className="rounded-3xl bg-white p-5 shadow-sm">
+    <div className="rounded-[2rem] border border-stone-200 bg-white p-6 shadow-sm">
       <div className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">
         {title}
       </div>
